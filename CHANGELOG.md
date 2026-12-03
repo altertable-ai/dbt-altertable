@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.18](https://github.com/altertable-ai/dbt-altertable/compare/dbt-altertable-v0.2.17...dbt-altertable-v0.2.18) (2026-12-03)
+
+
+### Bug Fixes
+
+* support snapshots and docs for models outside the default catalog ([#67](https://github.com/altertable-ai/dbt-altertable/issues/67)) ([1f6d794](https://github.com/altertable-ai/dbt-altertable/commit/1f6d794619c64c97655434e0b7932e5269bade5b))
+
 ## [0.2.17](https://github.com/altertable-ai/dbt-altertable/compare/dbt-altertable-v0.2.16...dbt-altertable-v0.2.17) (2026-11-26)
 
 
