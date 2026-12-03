@@ -120,11 +120,7 @@ def dbt_project(tmp_path: Path, flight_client: Any) -> Iterator[DbtProject]:
 def scratch_catalog(dbt_project: DbtProject, flight_client: Any) -> Iterator[str]:
     """An attached catalog other than the profile's, holding the test's schema."""
     catalog = f"integ_cat_{uuid.uuid4().hex[:8]}"
-    try:
-        flight_client.query(f"attach ':memory:' as {quoted_ident(catalog)}").read_all()
-    except Exception as exc:
-        pytest.skip(f"server does not allow attaching a scratch catalog: {exc}")
-
+    flight_client.query(f"attach ':memory:' as {quoted_ident(catalog)}").read_all()
     try:
         flight_client.query(f"create schema {quoted_ident(catalog, dbt_project.schema)}").read_all()
         yield catalog

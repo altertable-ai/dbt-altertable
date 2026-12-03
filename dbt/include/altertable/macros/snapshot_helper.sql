@@ -27,7 +27,3 @@
     from {{ source }} as DBT_INTERNAL_SOURCE
     where DBT_INTERNAL_SOURCE.dbt_change_type::text = 'insert'::text
 {% endmacro %}
-
-{% macro altertable__post_snapshot(staging_relation) %}
-    {% do return(drop_relation(staging_relation)) %}
-{% endmacro %}
