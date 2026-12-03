@@ -161,6 +161,26 @@ models:
 
 After a successful `dbt run`, descriptions show up on `duckdb_tables()` / `duckdb_columns()` (and therefore in `dbt docs generate` / catalog metadata).
 
+## Tags
+
+`altertable_tags` sets key/value tags on tables, views and their columns with DuckLake's `ALTER ... SET TAG`, in the transaction that builds the model. It works on table, view, incremental, seed and snapshot relations in DuckLake catalogs. Elsewhere, the model fails with an explicit error.
+
+```yaml
+models:
+  - name: users
+    config:
+      altertable_tags:
+        domain: core
+    columns:
+      - name: email
+        altertable_tags:
+          pii: true
+```
+
+`+altertable_tags` can also be set in `dbt_project.yml`. Keys merge across levels: a key set on the model overrides the same key set for its folder or project, and the other keys are kept. Values are stored as strings: `true` becomes `'true'`, numbers are converted, and `null` becomes an empty string.
+
+Tags are only ever set, never removed: a tag deleted from the configuration stays on incremental models, seeds and snapshots, which dbt doesn't rebuild on every run. Tables and views are rebuilt on every run, so they only carry the tags currently configured. Read tags from the `tags` column of `duckdb_tables()`, `duckdb_views()` and `duckdb_columns()`.
+
 ## Development
 
 This project is managed with [uv](https://docs.astral.sh/uv/) and [hatchling](https://hatch.pypa.io/).
