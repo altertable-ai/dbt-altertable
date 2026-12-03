@@ -15,7 +15,7 @@ from dbt_common.exceptions import CompilationError
 from packaging.version import Version
 
 from dbt.adapters.altertable.connections import AltertableConnection
-from dbt.adapters.altertable.impl import AltertableAdapter, to_arrow
+from dbt.adapters.altertable.impl import AltertableAdapter, AltertableConfig, to_arrow
 from dbt.adapters.altertable.relation import AltertableRelation
 
 STRATEGIES = ["append", "delete+insert", "merge", "microbatch"]
@@ -174,6 +174,46 @@ def test_server_duckdb_version_reads_select_version() -> None:
 def test_parse_index_raises_because_indexes_are_unsupported() -> None:
     with pytest.raises(CompilationError, match="Indexes are not supported"):
         _adapter().parse_index({"columns": ["id"]})
+
+
+def test_render_tag_assignments_quotes_names_and_values() -> None:
+    tags = {
+        "pii": True,
+        "reviewed": False,
+        "governance.tags.owner": "o'brien",
+        'odd"name': 3,
+        "ratio": 0.5,
+        "flag_only": None,
+    }
+
+    assert _adapter().render_tag_assignments(tags) == (
+        "\"pii\" = 'true', \"reviewed\" = 'false', \"governance.tags.owner\" = 'o''brien', "
+        '"odd""name" = \'3\', "ratio" = \'0.5\', "flag_only" = \'\''
+    )
+
+
+@pytest.mark.parametrize(
+    ("tags", "message"),
+    [
+        (["pii"], "altertable_tags must map tag names to values"),
+        ({1: "x"}, "Tag names must be non-empty strings"),
+        ({"": "x"}, "Tag names must be non-empty strings"),
+        ({"pii": ["a", "b"]}, "The value of the tag 'pii' must be"),
+        ({"pii": {"a": "b"}}, "The value of the tag 'pii' must be"),
+    ],
+)
+def test_render_tag_assignments_rejects_invalid_tags(tags: object, message: str) -> None:
+    with pytest.raises(CompilationError, match=message):
+        _adapter().render_tag_assignments(tags)
+
+
+def test_altertable_tags_merge_per_key_across_config_levels() -> None:
+    merged = AltertableConfig._merge_dicts(
+        {"altertable_tags": {"owner": "data", "domain": "project"}},
+        {"altertable_tags": {"domain": "model", "pii": "true"}},
+    )
+
+    assert merged == {"altertable_tags": {"owner": "data", "domain": "model", "pii": "true"}}
 
 
 def test_warn_once_logs_each_message_once(monkeypatch: pytest.MonkeyPatch) -> None:

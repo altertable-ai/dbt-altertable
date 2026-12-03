@@ -1,3 +1,10 @@
+{# Every materialization calls persist_docs once its relation is built, inside the transaction that builds it. #}
+{% macro altertable__persist_docs(relation, model, for_relation, for_columns) -%}
+  {% do default__persist_docs(relation, model, for_relation, for_columns) %}
+  {% do altertable__apply_tags(relation, model, for_relation, for_columns) %}
+{%- endmacro %}
+
+
 {% macro altertable__alter_relation_comment(relation, comment) -%}
   {% set escaped_comment = duckdb_escape_comment(comment) %}
   comment on {{ relation.type }} {{ relation }} is {{ escaped_comment }}
