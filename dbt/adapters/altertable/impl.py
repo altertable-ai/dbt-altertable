@@ -2,18 +2,20 @@ import os
 import sys
 import threading
 import traceback
+from dataclasses import dataclass, field
 from functools import cached_property
 from types import ModuleType
 from typing import Any, ClassVar
 
 import pyarrow as pa
 from dbt.adapters.base import available
-from dbt.adapters.base.impl import ConstraintSupport
+from dbt.adapters.base.impl import AdapterConfig, ConstraintSupport
 from dbt.adapters.contracts.connection import AdapterResponse
 from dbt.adapters.duckdb.constants import DUCKLAKE_ALTER_RENAME_FIX_VERSION
 from dbt.adapters.duckdb.environments import _ensure_event_loop
 from dbt.adapters.events.logging import AdapterLogger
 from dbt.adapters.sql import SQLAdapter
+from dbt_common.contracts.config.base import MergeBehavior
 from dbt_common.contracts.constraints import (
     ColumnLevelConstraint,
     ConstraintType,
@@ -51,9 +53,30 @@ def to_arrow(df: Any) -> pa.Table:
     return table.cast(pa.schema(fields))
 
 
+@dataclass
+class AltertableConfig(AdapterConfig):
+    altertable_tags: dict[str, Any] | None = field(
+        default=None, metadata=MergeBehavior.Update.meta()
+    )
+
+
+def _tag_value(name: str, value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str | int | float):
+        return str(value)
+    raise CompilationError(
+        f"The value of the tag {name!r} must be a string, a number, a boolean or null, "
+        f"got {type(value).__name__}."
+    )
+
+
 class AltertableAdapter(SQLAdapter):
     ConnectionManager = AltertableConnectionManager
     Relation = AltertableRelation
+    AdapterSpecificConfigs = AltertableConfig
 
     CONSTRAINT_SUPPORT = {
         ConstraintType.check: ConstraintSupport.NOT_SUPPORTED,
@@ -151,6 +174,22 @@ class AltertableAdapter(SQLAdapter):
         raise CompilationError(
             "Indexes are not supported on Altertable. Remove the `indexes` config from this model."
         )
+
+    @available
+    def render_tag_assignments(self, tags: Any) -> str:
+        """The `"name" = 'value', ...` list of a SET TAG statement."""
+        if not isinstance(tags, dict):
+            raise CompilationError(
+                f"altertable_tags must map tag names to values, got {type(tags).__name__}."
+            )
+        assignments = []
+        for name, value in tags.items():
+            if not isinstance(name, str) or not name:
+                raise CompilationError(f"Tag names must be non-empty strings, got {name!r}.")
+            quoted_name = name.replace('"', '""')
+            quoted_value = _tag_value(name, value).replace("'", "''")
+            assignments.append(f"\"{quoted_name}\" = '{quoted_value}'")
+        return ", ".join(assignments)
 
     @available
     def warn_once(self, msg: str) -> None:
