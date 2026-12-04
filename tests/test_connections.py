@@ -336,3 +336,109 @@ def test_ingest_of_an_empty_table_still_sends_a_batch():
     (batch,) = writer.write_batch.call_args.args
     assert batch.schema == table.schema
     assert batch.num_rows == 0
+
+
+@pytest.fixture
+def browser_creds_kwargs():
+    return dict(
+        authenticator="externalbrowser",
+        organization="acme",
+        environment="production",
+        database="altertable_test",
+        schema="analytics",
+        host="flight.test.local",
+        port=15002,
+        tls=False,
+    )
+
+
+@pytest.fixture
+def browser_login(mocker):
+    login = MagicMock()
+    login.lakehouse_credentials.return_value = ("lh-user", "lh-secret")
+    get = mocker.patch("dbt.adapters.altertable.connections.get_browser_login", return_value=login)
+    return get, login
+
+
+def test_password_authenticator_requires_username_and_password():
+    with pytest.raises(DbtRuntimeError, match="username and password are required"):
+        AltertableCredentials.from_dict(
+            {"type": "altertable", "database": "db", "schema": "s", "username": "u"}
+        )
+
+
+def test_externalbrowser_credentials_need_no_username(browser_creds_kwargs):
+    creds = AltertableCredentials.from_dict({"type": "altertable", **browser_creds_kwargs})
+
+    diagnostics = dict(creds.connection_info())
+
+    assert creds.username is None
+    assert diagnostics["authenticator"] == "externalbrowser"
+    assert diagnostics["organization"] == "acme"
+    assert diagnostics["environment"] == "production"
+    assert "username" not in diagnostics
+
+
+def test_unknown_authenticator_is_rejected(base_creds_kwargs):
+    from dbt_common.dataclass_schema import ValidationError
+
+    with pytest.raises(ValidationError):
+        AltertableCredentials.validate(
+            {"type": "altertable", **base_creds_kwargs, "authenticator": "sso"}
+        )
+
+
+def test_connect_client_uses_the_browser_login_credential(
+    mock_client_cls, browser_login, browser_creds_kwargs
+):
+    get, _ = browser_login
+    creds = AltertableCredentials(**browser_creds_kwargs)
+
+    AltertableConnectionManager._connect_client(creds)
+
+    get.assert_called_once_with(creds.browser_login_settings)
+    assert creds.browser_login_settings.organization == "acme"
+    kwargs = mock_client_cls.call_args.kwargs
+    assert (kwargs["username"], kwargs["password"]) == ("lh-user", "lh-secret")
+
+
+def test_connect_client_replaces_a_rejected_browser_login_credential(
+    mock_client_cls, browser_login, browser_creds_kwargs
+):
+    import pyarrow.flight as flight
+
+    _, login = browser_login
+    login.lakehouse_credentials.side_effect = [("old", "pw-old"), ("new", "pw-new")]
+    replacement = MagicMock()
+    mock_client_cls.side_effect = [flight.FlightUnauthenticatedError("expired"), replacement]
+
+    connection = AltertableConnectionManager._connect_client(
+        AltertableCredentials(**browser_creds_kwargs)
+    )
+
+    login.invalidate_lakehouse_credentials.assert_called_once_with("old")
+    assert mock_client_cls.call_args.kwargs["username"] == "new"
+    assert connection._client is replacement
+
+
+def test_open_fails_without_retrying_a_failed_browser_login(
+    mock_client_cls, browser_login, browser_creds_kwargs
+):
+    from dbt.adapters.contracts.connection import Connection, ConnectionState
+    from dbt.adapters.exceptions import FailedToConnectError
+
+    _, login = browser_login
+    login.lakehouse_credentials.side_effect = DbtRuntimeError("Timed out waiting")
+    connection = Connection(
+        type="altertable",
+        name="test",
+        state=ConnectionState.INIT,
+        credentials=AltertableCredentials(**browser_creds_kwargs),
+    )
+
+    with pytest.raises(FailedToConnectError, match="Timed out waiting"):
+        AltertableConnectionManager.open(connection)
+
+    assert login.lakehouse_credentials.call_count == 1
+    assert connection.state == ConnectionState.FAIL
+    mock_client_cls.assert_not_called()
