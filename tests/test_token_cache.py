@@ -160,7 +160,10 @@ def test_keyring_store_failures_only_cost_a_sign_in(warnings):
 
 
 @pytest.mark.parametrize("platform", ["darwin", "win32"])
-def test_default_store_uses_the_keychain_on_macos_and_windows(platform, warnings):
+def test_default_store_uses_the_keychain_on_macos_and_windows(platform, mocker, warnings):
+    # keyring is only installed on macOS and Windows, and CI runs on Linux.
+    mocker.patch.dict(sys.modules, {"keyring": FakeKeyring()})
+
     assert isinstance(default_store(platform), KeyringStore)
     warnings.assert_not_called()
 
