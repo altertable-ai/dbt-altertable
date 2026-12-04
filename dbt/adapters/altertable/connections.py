@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import altertable_flightsql
 import pyarrow as pa
+import pyarrow.flight as flight
 import pyarrow.types as patypes
 from altertable_flightsql.client import IngestTableMode
 from dbt.adapters.contracts.connection import (
@@ -15,10 +16,12 @@ from dbt.adapters.contracts.connection import (
     ConnectionState,
 )
 from dbt.adapters.events.logging import AdapterLogger
+from dbt.adapters.exceptions import FailedToConnectError
 from dbt.adapters.sql.connections import SQLConnectionManager
 from dbt_common.exceptions import DbtRuntimeError
 
 from dbt.adapters.altertable.credentials import AltertableCredentials
+from dbt.adapters.altertable.oauth import get_browser_login
 
 if TYPE_CHECKING:
     import agate
@@ -447,8 +450,19 @@ class AltertableConnectionManager(SQLConnectionManager):
         if connection.state == ConnectionState.OPEN:
             return connection
 
+        credentials: AltertableCredentials = connection.credentials
+        if credentials.authenticator == "externalbrowser":
+            # Sign in before dbt's connection retry, which would otherwise open the browser again
+            # after a cancelled or timed-out sign-in.
+            try:
+                get_browser_login(credentials.browser_login_settings).lakehouse_credentials()
+            except Exception as e:
+                connection.handle = None
+                connection.state = ConnectionState.FAIL
+                raise FailedToConnectError(str(e)) from e
+
         def connect() -> AltertableConnection:
-            return cls._connect_client(connection.credentials)
+            return cls._connect_client(credentials)
 
         return cls.retry_connection(
             connection,
@@ -461,10 +475,10 @@ class AltertableConnectionManager(SQLConnectionManager):
 
     @classmethod
     def _connect_client(cls, credentials: AltertableCredentials) -> "AltertableConnection":
-        def new_client() -> altertable_flightsql.Client:
+        def client(username: str, password: str) -> altertable_flightsql.Client:
             return altertable_flightsql.Client(
-                username=credentials.username,
-                password=credentials.password,
+                username=username,
+                password=password,
                 catalog=None,
                 schema=None,
                 host=credentials.host,
@@ -472,6 +486,21 @@ class AltertableConnectionManager(SQLConnectionManager):
                 tls=credentials.tls,
                 compute_size=credentials.compute_size,
             )
+
+        def new_client() -> altertable_flightsql.Client:
+            if credentials.authenticator != "externalbrowser":
+                assert credentials.username is not None and credentials.password is not None
+                return client(credentials.username, credentials.password)
+            # Also runs when an expired Flight session is reopened, possibly after the lakehouse
+            # credential expired too: the login then creates a new one.
+            login = get_browser_login(credentials.browser_login_settings)
+            username, password = login.lakehouse_credentials()
+            try:
+                return client(username, password)
+            except flight.FlightUnauthenticatedError:
+                # Revoked or expired before its recorded expiry.
+                login.invalidate_lakehouse_credentials(username)
+                return client(*login.lakehouse_credentials())
 
         return AltertableConnection(new_client(), connect=new_client)
 

@@ -34,8 +34,8 @@ my_project:
   outputs:
     dev:
       type: altertable
-      username: your_username
-      password: your_password
+      username: your_lakehouse_username
+      password: your_lakehouse_password
       database: your_database
       schema: your_schema
       host: flight.altertable.ai # optional, this is the default
@@ -44,16 +44,49 @@ my_project:
       compute_size: XL # optional, server default if omitted
 ```
 
-| Field          | Required | Default                | Description                                                                             |
-| -------------- | -------- | ---------------------- | --------------------------------------------------------------------------------------- |
-| `username`     | yes      | —                      | Altertable username                                                                     |
-| `password`     | yes      | —                      | Altertable password                                                                     |
-| `database`     | yes      | —                      | Target catalog name                                                                     |
-| `schema`       | yes      | —                      | Target schema name                                                                      |
-| `host`         | no       | `flight.altertable.ai` | Flight SQL endpoint host                                                                |
-| `port`         | no       | `443`                  | Flight SQL endpoint port                                                                |
-| `tls`          | no       | `true`                 | Use TLS for the Flight SQL connection                                                   |
-| `compute_size` | no       | server default         | Compute size for all queries of the run: `XS`, `S`, `M`, `L`, `XL`, `2XL`, `3XL`, `4XL` |
+| Field          | Required                       | Default                | Description                                                                             |
+| -------------- | ------------------------------ | ---------------------- | --------------------------------------------------------------------------------------- |
+| `username`     | with `authenticator: password` | —                      | Lakehouse username, not the one you sign in to Altertable with                          |
+| `password`     | with `authenticator: password` | —                      | Lakehouse password                                                                      |
+| `database`     | yes                            | —                      | Target catalog name                                                                     |
+| `schema`       | yes                            | —                      | Target schema name                                                                      |
+| `host`         | no                             | `flight.altertable.ai` | Flight SQL endpoint host                                                                |
+| `port`         | no                             | `443`                  | Flight SQL endpoint port                                                                |
+| `tls`          | no                             | `true`                 | Use TLS for the Flight SQL connection                                                   |
+| `compute_size` | no                             | server default         | Compute size for all queries of the run: `XS`, `S`, `M`, `L`, `XL`, `2XL`, `3XL`, `4XL` |
+
+### Browser sign-in
+
+Instead of a lakehouse username and password, you can sign in with your Altertable account in the browser, like `altertable login` in the [Altertable CLI](https://github.com/altertable-ai/altertable-cli#browser-login-oauth) and `authenticator: externalbrowser` in dbt-snowflake:
+
+```yaml
+my_project:
+  target: dev
+  outputs:
+    dev:
+      type: altertable
+      authenticator: externalbrowser
+      organization: acme # optional, preselected on the sign-in page
+      environment: production # optional, preselected on the sign-in page
+      database: your_database
+      schema: your_schema
+```
+
+The first dbt command opens your browser to approve access. dbt then creates a lakehouse credential for you that expires after two hours, and creates a new one when needed. Later dbt commands reuse the sign-in without opening the browser, as dbt-snowflake does. It is kept:
+
+- on macOS and Windows, in the OS keychain (Keychain, Credential Manager), under `dbt-altertable`;
+- elsewhere, in `$XDG_CACHE_HOME/altertable/dbt-altertable.json` (`~/.cache/altertable/` by default), readable only by you.
+
+Delete that entry or file to sign out. If it cannot be used, dbt warns you and signs in again on every command.
+
+| Field               | Required | Default                     | Description                                                                 |
+| ------------------- | -------- | --------------------------- | --------------------------------------------------------------------------- |
+| `authenticator`     | no       | `password`                  | `password`, or `externalbrowser` for browser sign-in                        |
+| `organization`      | no       | —                           | Organization slug to preselect; the run fails if you sign in to another one |
+| `environment`       | no       | —                           | Environment slug to preselect; the run fails if you sign in to another one  |
+| `control_plane_url` | no       | `https://app.altertable.ai` | Altertable app URL used for sign-in                                         |
+
+Browser sign-in is for interactive use. For CI and scheduled runs, use a lakehouse username and password.
 
 ## SQL dialect
 
