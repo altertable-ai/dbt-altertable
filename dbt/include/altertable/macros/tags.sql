@@ -2,6 +2,10 @@
   Tags are only ever set: a tag removed from altertable_tags stays on the relation until the
   relation is rebuilt. Flight SQL accepts a single statement per round-trip, so each column
   gets its own ALTER.
+
+  Microbatch models run this once per batch. Macros cannot tell which batch is the first, and
+  dbt retry reruns only the failed batches, so every batch sets the tags; the server skips
+  tags whose value is unchanged.
 #}
 {% macro altertable__apply_tags(relation, model, for_relation=true, for_columns=true) -%}
   {%- set relation_tags = config.get('altertable_tags') if for_relation else none -%}
@@ -32,10 +36,7 @@
   {%- endif -%}
 
   {%- if column_tags -%}
-    {%- set existing_by_lower = {} -%}
-    {%- for column in adapter.get_columns_in_relation(relation) -%}
-      {%- do existing_by_lower.update({column.name | lower: column.name}) -%}
-    {%- endfor -%}
+    {%- set existing_by_lower = altertable__columns_by_lower_name(relation) -%}
     {%- set missing = [] -%}
     {%- for column_name, tags in column_tags.items() -%}
       {%- set actual_name = existing_by_lower.get(column_name | lower) -%}
