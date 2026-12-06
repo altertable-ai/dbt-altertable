@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -93,20 +92,6 @@ seeds:
 """
 
 
-@pytest.fixture
-def object_tags(dbt_project: DbtProject, flight_client: Any) -> Iterator[None]:
-    """Skips the test unless the target catalog supports SET TAG (DuckLake object tags)."""
-    probe = dbt_project.qualify("tags_probe")
-    flight_client.query(f"create table {probe} (id integer)").read_all()
-    try:
-        flight_client.query(f"alter table {probe} set tag probe = 'x'").read_all()
-    except Exception as e:
-        pytest.skip(f"The target catalog does not support SET TAG: {e}")
-    finally:
-        flight_client.query(f"drop table {probe}").read_all()
-    yield
-
-
 def _where(dbt_project: DbtProject, name_column: str, name: str) -> str:
     return (
         f"where lower(database_name) = lower({sql_string_literal(dbt_project.db)}) "
@@ -142,7 +127,7 @@ def column_tags(client: Any, dbt_project: DbtProject, name: str) -> dict[str, di
 
 @pytest.mark.altertable_integration
 def test_table_tags_merge_config_levels_and_match_columns_case_insensitively(
-    dbt_project: DbtProject, flight_client: Any, object_tags: None
+    dbt_project: DbtProject, flight_client: Any
 ) -> None:
     dbt_project.write_project_yml(
         models={
@@ -152,7 +137,7 @@ def test_table_tags_merge_config_levels_and_match_columns_case_insensitively(
     )
     dbt_project.write_model(
         TABLE_MODEL,
-        "{{ config(altertable_tags={'layer': 'core'}) }}\n"
+        "{{ config(altertable_tags={'layer': 'core', 'governance.tags.domain': 'core'}) }}\n"
         "select 1 as id, 'a@example.com' as \"Email\"\n",
     )
     dbt_project.write_models_yml("_tags_table", TABLE_YML)
@@ -163,6 +148,7 @@ def test_table_tags_merge_config_levels_and_match_columns_case_insensitively(
     assert relation_tags(flight_client, dbt_project, TABLE_MODEL) == {
         "owner": "data",
         "layer": "core",
+        "governance.tags.domain": "core",
     }
     assert column_tags(flight_client, dbt_project, TABLE_MODEL) == {
         "id": {},
@@ -172,9 +158,7 @@ def test_table_tags_merge_config_levels_and_match_columns_case_insensitively(
 
 
 @pytest.mark.altertable_integration
-def test_view_and_view_column_tags(
-    dbt_project: DbtProject, flight_client: Any, object_tags: None
-) -> None:
+def test_view_and_view_column_tags(dbt_project: DbtProject, flight_client: Any) -> None:
     dbt_project.write_project_yml()
     dbt_project.write_model(
         VIEW_MODEL,
@@ -195,9 +179,7 @@ def test_view_and_view_column_tags(
 
 
 @pytest.mark.altertable_integration
-def test_incremental_seed_and_snapshot_tags(
-    dbt_project: DbtProject, flight_client: Any, object_tags: None
-) -> None:
+def test_incremental_seed_and_snapshot_tags(dbt_project: DbtProject, flight_client: Any) -> None:
     dbt_project.write_project_yml(seed_paths=["seeds"], snapshot_paths=["snapshots"])
     dbt_project.write_model(INC_MODEL, INC_SQL)
     dbt_project.write_models_yml("_tags_inc", INC_YML)
