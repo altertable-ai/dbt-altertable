@@ -174,10 +174,10 @@ models:
     columns:
       - name: email
         altertable_tags:
-          pii: "true"
+          pii: true
 ```
 
-`+altertable_tags` can also be set in `dbt_project.yml`. Keys merge across levels: a key set on the model overrides the same key set for its folder or project, and the other keys are kept. Values must be strings, so quote booleans and numbers in YAML (`pii: "true"`). Tag names are case-insensitive, so `PII` and `pii` cannot both be set, and `comment` is reserved for descriptions.
+`+altertable_tags` can also be set in `dbt_project.yml`. Keys merge across levels: a key set on the model overrides the same key set for its folder or project, and the other keys are kept. Values are stored as strings: `true` becomes `'true'` and numbers are written as YAML parsed them, so `1.10` becomes `'1.1'` unless it's quoted. A `null` value fails. Tag names are case-insensitive, so `PII` and `pii` cannot both be set, and `comment` is reserved for descriptions.
 
 Tags are only ever set, never removed: a tag deleted from the configuration stays on incremental models, seeds and snapshots, which dbt doesn't rebuild on every run. Tables and views are rebuilt on every run, so they only carry the tags currently configured. Read tags from the `tags` column of `duckdb_tables()`, `duckdb_views()` and `duckdb_columns()`.
 

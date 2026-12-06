@@ -55,8 +55,20 @@ def to_arrow(df: Any) -> pa.Table:
 
 @dataclass
 class AltertableConfig(AdapterConfig):
-    altertable_tags: dict[str, str] | None = field(
+    altertable_tags: dict[str, str | bool | int | float] | None = field(
         default=None, metadata=MergeBehavior.Update.meta()
+    )
+
+
+def _tag_value(name: str, value: Any) -> str:
+    """Tags are stored as strings: YAML booleans become 'true' or 'false', numbers their digits."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str | int | float):
+        return str(value)
+    raise CompilationError(
+        f"The value of the tag {name!r} must be a string, a boolean or a number, "
+        f"got {type(value).__name__}."
     )
 
 
@@ -183,13 +195,8 @@ class AltertableAdapter(SQLAdapter):
                     f"The tags {seen[name.lower()]!r} and {name!r} differ only by case."
                 )
             seen[name.lower()] = name
-            if not isinstance(value, str):
-                raise CompilationError(
-                    f"The value of the tag {name!r} must be a string, got {type(value).__name__}. "
-                    "Quote it in YAML, for example 'true'."
-                )
             quoted_name = name.replace('"', '""')
-            quoted_value = value.replace("'", "''")
+            quoted_value = _tag_value(name, value).replace("'", "''")
             assignments.append(f"\"{quoted_name}\" = '{quoted_value}'")
         return ", ".join(assignments)
 

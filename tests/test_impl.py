@@ -178,15 +178,17 @@ def test_parse_index_raises_because_indexes_are_unsupported() -> None:
 
 def test_render_tag_assignments_quotes_names_and_values() -> None:
     tags = {
-        "pii": "true",
+        "pii": True,
+        "reviewed": False,
         "governance.tags.owner": "o'brien",
-        'odd"name': "3",
+        'odd"name': 3,
+        "ratio": 0.5,
         "empty": "",
     }
 
     assert _adapter().render_tag_assignments(tags) == (
-        "\"pii\" = 'true', \"governance.tags.owner\" = 'o''brien', "
-        '"odd""name" = \'3\', "empty" = \'\''
+        "\"pii\" = 'true', \"reviewed\" = 'false', \"governance.tags.owner\" = 'o''brien', "
+        '"odd""name" = \'3\', "ratio" = \'0.5\', "empty" = \'\''
     )
 
 
@@ -198,10 +200,12 @@ def test_render_tag_assignments_quotes_names_and_values() -> None:
         ({"": "x"}, "Tag names must be non-empty strings"),
         ({"Comment": "x"}, "The tag name 'Comment' is reserved for comments"),
         ({"pii": "true", "PII": "false"}, "The tags 'pii' and 'PII' differ only by case"),
-        ({"pii": True}, "The value of the tag 'pii' must be a string, got bool"),
-        ({"tier": 3}, "The value of the tag 'tier' must be a string, got int"),
-        ({"owner": None}, "The value of the tag 'owner' must be a string, got NoneType"),
-        ({"pii": ["a", "b"]}, "The value of the tag 'pii' must be a string, got list"),
+        (
+            {"owner": None},
+            "The value of the tag 'owner' must be a string, a boolean or a number, got NoneType",
+        ),
+        ({"pii": ["a", "b"]}, "The value of the tag 'pii' must be .*, got list"),
+        ({"pii": {"a": "b"}}, "The value of the tag 'pii' must be .*, got dict"),
     ],
 )
 def test_render_tag_assignments_rejects_invalid_tags(tags: object, message: str) -> None:

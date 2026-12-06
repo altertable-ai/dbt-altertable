@@ -19,10 +19,10 @@ models:
     columns:
       - name: email
         altertable_tags:
-          pii: "true"
+          pii: true
       - name: ghost
         altertable_tags:
-          pii: "true"
+          pii: true
 """
 
 VIEW_YML = f"""\
