@@ -72,7 +72,7 @@ my_project:
       schema: your_schema
 ```
 
-The first dbt command opens your browser to approve access. dbt then creates a lakehouse credential for you that expires after two hours, and creates a new one when needed. Later dbt commands reuse the sign-in without opening the browser, as dbt-snowflake does. It is kept:
+The first dbt command opens your browser to approve access. dbt then creates a lakehouse credential that lasts two hours and renews it when needed. Later dbt commands reuse the sign-in without opening the browser. It is kept:
 
 - on macOS and Windows, in the OS keychain (Keychain, Credential Manager), under `dbt-altertable`;
 - elsewhere, in `$XDG_CACHE_HOME/altertable/dbt-altertable.json` (`~/.cache/altertable/` by default), readable only by you.
