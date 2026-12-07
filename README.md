@@ -163,7 +163,7 @@ After a successful `dbt run`, descriptions show up on `duckdb_tables()` / `duckd
 
 ## Tags
 
-`altertable_tags` sets key/value tags on tables, views and their columns with DuckLake's `ALTER ... SET TAG`, in the transaction that builds the model. It works on table, view, incremental, seed and snapshot relations in DuckLake catalogs. Elsewhere, the model fails with an explicit error.
+`altertable_tags` sets key/value tags on tables, views and their columns with Altertable's `ALTER ... SET TAG`, in the transaction that builds the model. It works on table, view, incremental, seed and snapshot relations in DuckLake catalogs. Elsewhere, the model fails with an explicit error.
 
 ```yaml
 models:

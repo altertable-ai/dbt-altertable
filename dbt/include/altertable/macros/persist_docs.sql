@@ -1,4 +1,4 @@
-{# Every materialization calls persist_docs once its relation is built, inside the transaction that builds it. #}
+{# Every materialization calls persist_docs after building its relation. #}
 {% macro altertable__persist_docs(relation, model, for_relation, for_columns) -%}
   {% do default__persist_docs(relation, model, for_relation, for_columns) %}
   {% do altertable__apply_tags(relation, model, for_relation, for_columns) %}
