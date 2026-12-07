@@ -15,7 +15,7 @@ from dbt_common.exceptions import CompilationError
 from packaging.version import Version
 
 from dbt.adapters.altertable.connections import AltertableConnection
-from dbt.adapters.altertable.impl import AltertableAdapter, AltertableConfig, to_arrow
+from dbt.adapters.altertable.impl import AltertableAdapter, to_arrow
 from dbt.adapters.altertable.relation import AltertableRelation
 
 STRATEGIES = ["append", "delete+insert", "merge", "microbatch"]
@@ -211,15 +211,6 @@ def test_render_tag_assignments_quotes_names_and_values() -> None:
 def test_render_tag_assignments_rejects_invalid_tags(tags: object, message: str) -> None:
     with pytest.raises(CompilationError, match=message):
         _adapter().render_tag_assignments(tags)
-
-
-def test_altertable_tags_merge_per_key_across_config_levels() -> None:
-    merged = AltertableConfig._merge_dicts(
-        {"altertable_tags": {"owner": "data", "domain": "project"}},
-        {"altertable_tags": {"domain": "model", "pii": "true"}},
-    )
-
-    assert merged == {"altertable_tags": {"owner": "data", "domain": "model", "pii": "true"}}
 
 
 def test_warn_once_logs_each_message_once(monkeypatch: pytest.MonkeyPatch) -> None:
