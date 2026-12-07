@@ -208,7 +208,7 @@ SESSION_EXPIRED = pa.ArrowInvalid(
     ids=["session_expired", "credential_expired"],
 )
 @pytest.mark.parametrize("bindings", [None, {"id": 1}])
-def test_execute_outside_transaction_reopens_expired_session_and_retries(bindings, rejection):
+def test_execute_outside_transaction_reopens_the_session_and_retries(bindings, rejection):
     table = pa.table({"result": [1]})
     expired_client = MagicMock()
     expired_client.query.side_effect = rejection

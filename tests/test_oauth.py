@@ -349,7 +349,7 @@ def test_times_out_when_the_browser_never_comes_back():
         login.lakehouse_credentials()
 
 
-def test_an_idle_connection_neither_blocks_the_callback_nor_outlives_the_sign_in():
+def test_an_idle_connection_neither_blocks_the_callback_nor_outlives_the_sign_in_deadline():
     server = FakeServer()
     browser = FakeBrowser(server)
     idle: list[socket.socket] = []

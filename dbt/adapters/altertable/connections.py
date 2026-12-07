@@ -49,7 +49,6 @@ def _split_to_message_size(
 
 
 def _needs_new_session(exc: BaseException) -> bool:
-    """True when the server dropped the Flight session or stopped accepting its credential."""
     return isinstance(exc, flight.FlightUnauthenticatedError) or (
         isinstance(exc, pa.ArrowException) and SESSION_EXPIRED_MESSAGE in str(exc)
     )

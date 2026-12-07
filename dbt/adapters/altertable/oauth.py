@@ -85,7 +85,7 @@ def pkce_pair() -> tuple[str, str]:
 class _CallbackServer(ThreadingHTTPServer):
     """Serves ``/callback`` on 127.0.0.1 until the authorization response arrives.
 
-    Threaded, as browsers open idle speculative connections (bpo-31639).
+    Threaded because browsers may open idle speculative connections (bpo-31639).
     """
 
     def __init__(self, expected_state: str) -> None:
