@@ -35,10 +35,8 @@ def test_file_store_round_trip_in_a_private_file(tmp_path, warnings):
 
     store.set("a", "1")
     store.set("b", "2")
-    store.delete("a")
 
-    assert store.get("a") is None
-    assert store.get("b") == "2"
+    assert store.get("a") == "1"
     assert FileStore(tmp_path / "altertable").get("b") == "2"
     assert mode(tmp_path / "altertable") == 0o700
     assert mode(tmp_path / "altertable" / CACHE_FILE_NAME) == 0o600
@@ -50,7 +48,6 @@ def test_file_store_without_a_file_has_nothing(tmp_path, warnings):
     store = FileStore(tmp_path / "missing")
 
     assert store.get("a") is None
-    store.delete("a")
 
     assert not (tmp_path / "missing" / CACHE_FILE_NAME).exists()
     warnings.assert_not_called()
@@ -128,23 +125,15 @@ class FakeKeyring:
             raise RuntimeError("no keychain")
         self.values[(service, key)] = value
 
-    def delete_password(self, service, key):
-        if (service, key) not in self.values:
-            raise RuntimeError("not found")
-        del self.values[(service, key)]
-
 
 def test_keyring_store_round_trip(warnings):
     backend = FakeKeyring()
     store = KeyringStore(backend)
 
     store.set("a", "1")
+
     assert backend.values == {(KEYRING_SERVICE, "a"): "1"}
     assert store.get("a") == "1"
-    store.delete("a")
-    store.delete("a")  # already gone: not worth a warning
-
-    assert store.get("a") is None
     warnings.assert_not_called()
 
 

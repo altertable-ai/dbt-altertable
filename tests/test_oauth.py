@@ -39,9 +39,6 @@ class FakeStore:
     def set(self, key: str, value: str) -> None:
         self.values[key] = value
 
-    def delete(self, key: str) -> None:
-        self.values.pop(key, None)
-
 
 class FakeClock:
     def __init__(self, now: float = 1_000_000.0) -> None:

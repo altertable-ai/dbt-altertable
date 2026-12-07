@@ -32,7 +32,6 @@ def _warn_uncached(reason: str) -> None:
 class SecretStore(Protocol):
     def get(self, key: str) -> str | None: ...
     def set(self, key: str, value: str) -> None: ...
-    def delete(self, key: str) -> None: ...
 
 
 class KeyringStore:
@@ -51,13 +50,6 @@ class KeyringStore:
             self._keyring.set_password(KEYRING_SERVICE, key, value)
         except Exception as e:
             _warn_uncached(f"cannot write to the OS keychain: {e}")
-
-    def delete(self, key: str) -> None:
-        try:
-            self._keyring.delete_password(KEYRING_SERVICE, key)
-        except Exception as e:
-            # Nothing stored under that key is the usual reason.
-            logger.debug(f"Could not delete the Altertable sign-in from the OS keychain: {e}")
 
 
 class UnsafeCacheError(Exception):
@@ -82,12 +74,6 @@ class FileStore:
             return None
 
     def set(self, key: str, value: str) -> None:
-        self._update(key, value)
-
-    def delete(self, key: str) -> None:
-        self._update(key, None)
-
-    def _update(self, key: str, value: str | None) -> None:
         try:
             with self._lock:
                 self._ensure_directory()
@@ -95,11 +81,7 @@ class FileStore:
                     entries = self._read()
                 except UnsafeCacheError:
                     entries = {}  # replaced below by a file only this user can read
-                if value is None:
-                    if entries.pop(key, None) is None:
-                        return
-                else:
-                    entries[key] = value
+                entries[key] = value
                 self._write(entries)
         except (OSError, UnsafeCacheError) as e:
             _warn_uncached(f"cannot write {self.path}: {e}")
