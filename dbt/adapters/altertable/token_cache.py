@@ -18,7 +18,6 @@ _warned_lock = threading.Lock()
 
 
 def _warn_uncached(reason: str) -> None:
-    """Warn once per process that each dbt command will open the browser."""
     global _warned
     with _warned_lock:
         if _warned:
@@ -37,8 +36,6 @@ class SecretStore(Protocol):
 
 
 class KeyringStore:
-    """The OS keychain, through ``keyring``."""
-
     def __init__(self, keyring_module: Any) -> None:
         self._keyring = keyring_module
 
@@ -120,7 +117,7 @@ class FileStore:
         try:
             entries = json.loads(self.path.read_text(encoding="utf-8"))
         except ValueError:
-            return {}  # corrupt: start over
+            return {}
         if not isinstance(entries, dict):
             return {}
         return {str(k): v for k, v in entries.items() if isinstance(v, str)}

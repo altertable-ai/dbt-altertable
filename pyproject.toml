@@ -32,7 +32,6 @@ dependencies = [
     "dbt-duckdb>=1.11,<1.12",
     "altertable-flightsql>=0.4.1",
     "pyarrow>=14",
-    # Keeps the browser sign-in in the OS keychain; elsewhere it is kept in a 0600 file.
     "keyring>=23.1; sys_platform == 'darwin' or sys_platform == 'win32'",
 ]
 

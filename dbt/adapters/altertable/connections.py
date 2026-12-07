@@ -492,7 +492,6 @@ class AltertableConnectionManager(SQLConnectionManager):
             if credentials.authenticator != "externalbrowser":
                 assert credentials.username is not None and credentials.password is not None
                 return client(credentials.username, credentials.password)
-            # Also reopens a session whose credential expired mid-run: the login creates a new one.
             login = get_browser_login(credentials.browser_login_settings)
             username, password = login.lakehouse_credentials()
             try:
