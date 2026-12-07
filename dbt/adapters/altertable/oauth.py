@@ -1,13 +1,3 @@
-"""Browser sign-in (``authenticator: externalbrowser``), following ``altertable login``.
-
-The OAuth access token only reaches the management API (``/rest/v1``). It is used to create a
-short-lived lakehouse credential for the signed-in user, and the Flight SQL client signs in with
-that username and password as it would with any other.
-
-Tokens and the lakehouse credential are kept for the process and between dbt commands (see
-``token_cache``), so the browser opens once rather than on every dbt command.
-"""
-
 import base64
 import hashlib
 import json
@@ -42,8 +32,6 @@ USER_AGENT = f"dbt-altertable/{version}"
 LOGIN_TIMEOUT_SECONDS = 180.0
 HTTP_TIMEOUT_SECONDS = 30.0
 LAKEHOUSE_CREDENTIAL_TTL = timedelta(hours=2)
-# A cached credential is reused only while it has at least this long left, so a dbt command does
-# not start with a credential about to expire.
 LAKEHOUSE_CREDENTIAL_REUSE_MARGIN_SECONDS = 15 * 60.0
 ACCESS_TOKEN_REFRESH_MARGIN_SECONDS = 60.0
 
@@ -58,10 +46,6 @@ class AltertableHttpError(AltertableAuthError):
     def __init__(self, status: int, method: str, url: str, detail: str) -> None:
         self.status = status
         super().__init__(f"{method} {url} failed with HTTP {status}: {detail}")
-
-
-# ---------------------------------------------------------------------------
-# HTTP
 
 
 HttpRequest = Callable[[str, str, Mapping[str, str], bytes | None], Any]
@@ -88,10 +72,6 @@ def http_request(method: str, url: str, headers: Mapping[str, str], body: bytes 
 
 def _form(fields: Mapping[str, str]) -> tuple[dict[str, str], bytes]:
     return {"Content-Type": "application/x-www-form-urlencoded"}, urlencode(fields).encode()
-
-
-# ---------------------------------------------------------------------------
-# Loopback redirect (RFC 8252)
 
 
 def pkce_pair() -> tuple[str, str]:
@@ -185,10 +165,6 @@ def _announce(authorize_url: str) -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Session state
-
-
 @dataclass
 class _Session:
     access_token: str | None = None
@@ -207,10 +183,6 @@ class _Session:
         self.username = None
         self.password = None
         self.credential_expires_at = 0.0
-
-
-# ---------------------------------------------------------------------------
-# Browser login
 
 
 @dataclass(frozen=True)
@@ -305,8 +277,6 @@ class BrowserLogin:
             if self._session.username == username:
                 self._session.clear_credential()
                 self._save()
-
-    # -- tokens --------------------------------------------------------------
 
     def _cached_access_token(self) -> str | None:
         session = self._session
@@ -407,8 +377,6 @@ class BrowserLogin:
         self._save()
         return access_token
 
-    # -- lakehouse credential --------------------------------------------------
-
     def _management(self, method: str, path: str, token: str, payload: Any = None) -> Any:
         headers = {"Authorization": f"Bearer {token}"}
         body = None
@@ -464,8 +432,6 @@ class BrowserLogin:
                 f"Sign in again and pick {requested!r}."
             )
             raise AltertableAuthError(self._sign_in_error)
-
-    # -- persistence ---------------------------------------------------------
 
     def _load(self) -> _Session:
         raw = self._store.get(self._settings.cache_key) if self._store else None

@@ -1,13 +1,3 @@
-"""Where the browser sign-in is kept between dbt commands, as dbt-snowflake keeps its SSO tokens.
-
-- macOS and Windows: the OS keychain (Keychain, Credential Manager), through ``keyring``.
-- Elsewhere: a JSON file that only the current user can read, in ``$XDG_CACHE_HOME/altertable``
-  (``~/.cache/altertable`` by default). Linux keyrings (Secret Service) are rarely available
-  where dbt runs: servers, containers, SSH sessions.
-
-A cache that cannot be used costs a browser sign-in per dbt command, never a failed run.
-"""
-
 import json
 import os
 import stat
