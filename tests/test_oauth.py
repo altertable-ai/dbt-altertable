@@ -2,6 +2,7 @@ import base64
 import contextlib
 import hashlib
 import json
+import socket
 import threading
 import urllib.request
 from typing import Any
@@ -346,6 +347,30 @@ def test_times_out_when_the_browser_never_comes_back():
 
     with pytest.raises(AltertableAuthError, match="Timed out"):
         login.lakehouse_credentials()
+
+
+def test_an_idle_connection_neither_blocks_the_callback_nor_outlives_the_sign_in():
+    server = FakeServer()
+    browser = FakeBrowser(server)
+    idle: list[socket.socket] = []
+
+    def connect_idle_then_follow_the_redirect(url: str) -> None:
+        redirect = urlsplit(parse_qs(urlsplit(url).query)["redirect_uri"][0])
+        idle.append(socket.create_connection((redirect.hostname, redirect.port)))
+        browser(url)
+
+    login, _ = make_login(server, browser=connect_idle_then_follow_the_redirect, login_timeout=1)
+
+    signed_in: list[tuple[str, str]] = []
+    sign_in = threading.Thread(
+        target=lambda: signed_in.append(login.lakehouse_credentials()), daemon=True
+    )
+    sign_in.start()
+    sign_in.join(timeout=3)
+
+    assert signed_in == [("lh-1", "pw-1")]
+    idle[0].settimeout(3)
+    assert idle[0].recv(1) == b""
 
 
 def test_concurrent_connections_share_one_sign_in():

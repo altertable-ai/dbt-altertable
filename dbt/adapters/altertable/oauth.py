@@ -12,6 +12,7 @@ import base64
 import hashlib
 import json
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -21,7 +22,7 @@ import webbrowser
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
@@ -101,24 +102,34 @@ def pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-class _CallbackServer(HTTPServer):
-    """Serves ``/callback`` on 127.0.0.1 until the authorization response arrives."""
+class _CallbackServer(ThreadingHTTPServer):
+    """Serves ``/callback`` on 127.0.0.1 until the authorization response arrives.
+
+    Threaded, as browsers open idle speculative connections (bpo-31639).
+    """
 
     def __init__(self, expected_state: str) -> None:
         super().__init__(("127.0.0.1", 0), _CallbackHandler)
         self.expected_state = expected_state
         self.code: str | None = None
         self.error: str | None = None
+        self.deadline = 0.0
 
     @property
     def redirect_uri(self) -> str:
         return f"http://127.0.0.1:{self.server_address[1]}/callback"
 
+    def get_request(self) -> tuple[socket.socket, Any]:
+        connection, address = super().get_request()
+        # settimeout(0) would make the socket non-blocking.
+        connection.settimeout(max(self.deadline - time.monotonic(), 0.01))
+        return connection, address
+
     def wait_for_code(self, timeout: float) -> str:
-        deadline = time.monotonic() + timeout
+        self.deadline = time.monotonic() + timeout
         self.timeout = 0.5
         while self.code is None and self.error is None:
-            if time.monotonic() >= deadline:
+            if time.monotonic() >= self.deadline:
                 raise AltertableAuthError(
                     f"Timed out waiting for browser sign-in ({int(timeout)} seconds)."
                 )
