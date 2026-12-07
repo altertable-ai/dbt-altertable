@@ -53,7 +53,16 @@ class AltertableCredentials(Credentials):
         )
 
     def _connection_keys(self) -> tuple[str, ...]:
-        keys = ("authenticator", "username", "database", "schema", "host", "port", "tls")
-        if self.authenticator == "externalbrowser":
-            keys = ("authenticator", "organization", "environment", "control_plane_url") + keys[2:]
-        return keys + ("compute_size",)
+        return (
+            "authenticator",
+            "username",
+            "organization",
+            "environment",
+            "control_plane_url",
+            "database",
+            "schema",
+            "host",
+            "port",
+            "tls",
+            "compute_size",
+        )
