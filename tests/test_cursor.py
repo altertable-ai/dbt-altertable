@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 
 import pyarrow as pa
+import pyarrow.flight as flight
 import pytest
 from dbt_common.events import get_event_manager
 
@@ -201,12 +202,17 @@ SESSION_EXPIRED = pa.ArrowInvalid(
 )
 
 
+@pytest.mark.parametrize(
+    "rejection",
+    [SESSION_EXPIRED, flight.FlightUnauthenticatedError("Invalid credentials")],
+    ids=["session_expired", "credential_expired"],
+)
 @pytest.mark.parametrize("bindings", [None, {"id": 1}])
-def test_execute_outside_transaction_reopens_expired_session_and_retries(bindings):
+def test_execute_outside_transaction_reopens_the_session_and_retries(bindings, rejection):
     table = pa.table({"result": [1]})
     expired_client = MagicMock()
-    expired_client.query.side_effect = SESSION_EXPIRED
-    expired_client.prepare.side_effect = SESSION_EXPIRED
+    expired_client.query.side_effect = rejection
+    expired_client.prepare.side_effect = rejection
     new_client = MagicMock()
     new_client.query.return_value.read_all.return_value = table
     statement = new_client.prepare.return_value.__enter__.return_value
