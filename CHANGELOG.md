@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0](https://github.com/altertable-ai/dbt-altertable/compare/dbt-altertable-v0.2.18...dbt-altertable-v0.3.0) (2026-12-07)
+
+
+### Features
+
+* set DuckLake tags on relations and columns from altertable_tags ([#70](https://github.com/altertable-ai/dbt-altertable/issues/70)) ([29e0623](https://github.com/altertable-ai/dbt-altertable/commit/29e0623aa44dd9852ba16500fdd50bb6dfafd798))
+* sign in with the browser (authenticator: externalbrowser) ([#71](https://github.com/altertable-ai/dbt-altertable/issues/71)) ([d4db56c](https://github.com/altertable-ai/dbt-altertable/commit/d4db56cbc4b8ed2ada81351bad82b0b0390efe3b))
+
+
+### Bug Fixes
+
+* **deps:** refresh vulnerable adapter lockfile dependencies ([#72](https://github.com/altertable-ai/dbt-altertable/issues/72)) ([eb67e8d](https://github.com/altertable-ai/dbt-altertable/commit/eb67e8de26e6aa9ed10008ec81f2e48426ce59b7))
+
 ## [0.2.18](https://github.com/altertable-ai/dbt-altertable/compare/dbt-altertable-v0.2.17...dbt-altertable-v0.2.18) (2026-12-03)
 
 
