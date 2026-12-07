@@ -147,8 +147,7 @@ class FileStore:
 
 
 def _check_owned(st: os.stat_result, path: Path) -> None:
-    getuid = getattr(os, "getuid", None)
-    if getuid is not None and st.st_uid != getuid():
+    if st.st_uid != os.getuid():
         raise UnsafeCacheError(f"{path} belongs to another user")
 
 

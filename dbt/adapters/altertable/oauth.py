@@ -420,7 +420,7 @@ class BrowserLogin:
             )
         session = self._session
         session.username, session.password = username, password
-        session.credential_expires_at = _parse_expiry(credential.get("expires_at"), expires_at)
+        session.credential_expires_at = expires_at.timestamp()
 
     def _check_selection(self, field: str, requested: str | None, actual: str | None) -> None:
         if requested and actual and requested != actual:
@@ -445,15 +445,6 @@ class BrowserLogin:
     def _save(self) -> None:
         if self._store is not None:
             self._store.set(self._settings.cache_key, json.dumps(asdict(self._session)))
-
-
-def _parse_expiry(value: Any, fallback: datetime) -> float:
-    if isinstance(value, str):
-        try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            pass
-    return fallback.timestamp()
 
 
 _logins: dict[BrowserLoginSettings, BrowserLogin] = {}
