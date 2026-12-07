@@ -48,10 +48,12 @@ class AltertableHttpError(AltertableAuthError):
         super().__init__(f"{method} {url} failed with HTTP {status}: {detail}")
 
 
-HttpRequest = Callable[[str, str, Mapping[str, str], bytes | None], Any]
+HttpRequest = Callable[[str, str, Mapping[str, str], bytes | None], dict[str, Any]]
 
 
-def http_request(method: str, url: str, headers: Mapping[str, str], body: bytes | None) -> Any:
+def http_request(
+    method: str, url: str, headers: Mapping[str, str], body: bytes | None
+) -> dict[str, Any]:
     """Send a request and return its decoded JSON body; raise ``AltertableHttpError`` otherwise."""
     request = urllib.request.Request(
         url,
@@ -222,7 +224,7 @@ class BrowserLogin:
         *,
         store: SecretStore | None = None,
         http: HttpRequest = http_request,
-        open_browser: Callable[[str], Any] = webbrowser.open,
+        open_browser: Callable[[str], object] = webbrowser.open,
         clock: Callable[[], float] = time.time,
         login_timeout: float = LOGIN_TIMEOUT_SECONDS,
     ) -> None:
@@ -374,7 +376,9 @@ class BrowserLogin:
         self._save()
         return access_token
 
-    def _management(self, method: str, path: str, token: str, payload: Any = None) -> Any:
+    def _management(
+        self, method: str, path: str, token: str, payload: Mapping[str, str] | None = None
+    ) -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {token}"}
         body = None
         if payload is not None:
