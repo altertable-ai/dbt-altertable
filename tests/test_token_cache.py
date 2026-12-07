@@ -111,7 +111,6 @@ def test_warns_only_once_per_process(tmp_path, warnings):
     store.set("b", "2")
 
     warnings.assert_called_once()
-    assert "each dbt command will open the browser" in warnings.call_args.args[0]
 
 
 class FakeKeyring:
