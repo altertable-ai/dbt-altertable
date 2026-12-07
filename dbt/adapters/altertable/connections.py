@@ -48,9 +48,11 @@ def _split_to_message_size(
     yield from _split_to_message_size(batch.slice(middle), max_bytes)
 
 
-def _is_session_expired(exc: BaseException) -> bool:
-    """True when the server no longer knows the Flight session (e.g. it expired while idle)."""
-    return isinstance(exc, pa.ArrowException) and SESSION_EXPIRED_MESSAGE in str(exc)
+def _needs_new_session(exc: BaseException) -> bool:
+    """True when the server dropped the Flight session or stopped accepting its credential."""
+    return isinstance(exc, flight.FlightUnauthenticatedError) or (
+        isinstance(exc, pa.ArrowException) and SESSION_EXPIRED_MESSAGE in str(exc)
+    )
 
 
 def _normalize_flight_sql_scalar(value: Any) -> Any:
@@ -194,12 +196,12 @@ class AltertableCursor:
         try:
             self._table = self._execute_to_table(sql, bindings)
         except Exception as e:
-            # An expired session is rejected before anything runs, so retrying is safe unless the
-            # statement belonged to a transaction that died with the session.
+            # The server checks the session and its credential before anything runs, so retrying is
+            # safe unless the statement belonged to a transaction that died with the session.
             if (
                 self._transaction is not None
                 or self._reconnect is None
-                or not _is_session_expired(e)
+                or not _needs_new_session(e)
             ):
                 raise
             self._client = self._reconnect()
@@ -339,7 +341,7 @@ class AltertableConnection:
                     writer.write_batch(part)
 
     def _can_reconnect(self, exc: Exception) -> bool:
-        return self._connect is not None and _is_session_expired(exc)
+        return self._connect is not None and _needs_new_session(exc)
 
     def _reconnect(self) -> altertable_flightsql.Client:
         """Replace the expired Flight session with a new client and return it."""
@@ -491,8 +493,7 @@ class AltertableConnectionManager(SQLConnectionManager):
             if credentials.authenticator != "externalbrowser":
                 assert credentials.username is not None and credentials.password is not None
                 return client(credentials.username, credentials.password)
-            # Also runs when an expired Flight session is reopened, possibly after the lakehouse
-            # credential expired too: the login then creates a new one.
+            # Also reopens a session whose credential expired mid-run: the login creates a new one.
             login = get_browser_login(credentials.browser_login_settings)
             username, password = login.lakehouse_credentials()
             try:
