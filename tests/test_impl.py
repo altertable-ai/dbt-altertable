@@ -176,6 +176,43 @@ def test_parse_index_raises_because_indexes_are_unsupported() -> None:
         _adapter().parse_index({"columns": ["id"]})
 
 
+def test_render_tag_assignments_quotes_names_and_values() -> None:
+    tags = {
+        "pii": True,
+        "reviewed": False,
+        "governance.tags.owner": "o'brien",
+        'odd"name': 3,
+        "ratio": 0.5,
+        "empty": "",
+    }
+
+    assert _adapter().render_tag_assignments(tags) == (
+        "\"pii\" = 'true', \"reviewed\" = 'false', \"governance.tags.owner\" = 'o''brien', "
+        '"odd""name" = \'3\', "ratio" = \'0.5\', "empty" = \'\''
+    )
+
+
+@pytest.mark.parametrize(
+    ("tags", "message"),
+    [
+        (["pii"], "altertable_tags must map tag names to values"),
+        ({1: "x"}, "Tag names must be non-empty strings"),
+        ({"": "x"}, "Tag names must be non-empty strings"),
+        ({"Comment": "x"}, "The tag name 'Comment' is reserved for comments"),
+        ({"pii": "true", "PII": "false"}, "The tags 'pii' and 'PII' differ only by case"),
+        (
+            {"owner": None},
+            "The value of the tag 'owner' must be a string, a boolean or a number, got NoneType",
+        ),
+        ({"pii": ["a", "b"]}, "The value of the tag 'pii' must be .*, got list"),
+        ({"pii": {"a": "b"}}, "The value of the tag 'pii' must be .*, got dict"),
+    ],
+)
+def test_render_tag_assignments_rejects_invalid_tags(tags: object, message: str) -> None:
+    with pytest.raises(CompilationError, match=message):
+        _adapter().render_tag_assignments(tags)
+
+
 def test_warn_once_logs_each_message_once(monkeypatch: pytest.MonkeyPatch) -> None:
     warning = MagicMock()
     monkeypatch.setattr("dbt.adapters.altertable.impl.logger.warning", warning)
