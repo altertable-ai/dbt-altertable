@@ -140,6 +140,7 @@ class AltertableCursor:
         self._reconnect = reconnect
         self._table: pa.Table | None = None
         self._cursor_position: int = 0
+        self.arraysize = 1
 
     @property
     def table(self) -> pa.Table | None:
@@ -243,15 +244,17 @@ class AltertableCursor:
         Fetch the next set of rows.
 
         Args:
-            size: Maximum number of rows to fetch. Defaults to arraysize=1 per PEP 249.
+            size: Maximum number of rows to fetch. Defaults to the cursor's arraysize.
 
         Returns:
             List of rows as tuples.
         """
+        if size is None:
+            size = self.arraysize
+        if size < 0:
+            raise ValueError("fetchmany size must be non-negative")
         if self._table is None:
             return []
-        if size is None:
-            size = 1
         end = min(self._cursor_position + size, self._table.num_rows)
         rows = self._slice_to_rows(self._cursor_position, end - self._cursor_position)
         self._cursor_position = end

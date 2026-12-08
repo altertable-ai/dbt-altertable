@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Bug Fixes
+
+* Honor the cursor's `arraysize` in `fetchmany()` and reject negative fetch sizes.
+
 ## [0.3.0](https://github.com/altertable-ai/dbt-altertable/compare/dbt-altertable-v0.2.18...dbt-altertable-v0.3.0) (2026-12-07)
 
 
