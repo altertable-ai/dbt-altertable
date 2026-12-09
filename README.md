@@ -181,6 +181,24 @@ models:
 
 Tags are only ever set, never removed: a tag deleted from the configuration stays on incremental models, seeds and snapshots, which dbt doesn't rebuild on every run. Tables and views are rebuilt on every run, so they only carry the tags currently configured. Read tags from the `tags` column of `duckdb_tables()`, `duckdb_views()` and `duckdb_columns()`.
 
+### Lineage
+
+Each table and view built in a DuckLake catalog also gets a `lineage` tag with its direct parents, so any engine can read the lineage, versioned with the data, without `manifest.json`:
+
+```json
+{"inputs": [{"catalog": "lake", "kind": "relation", "schema": "staging", "table": "stg_orders"}], "producer": "altertable-ai/dbt-altertable"}
+```
+
+```sql
+select tags['lineage'] from duckdb_tables() where table_name = 'orders'; -- duckdb_views() for a view
+```
+
+- One `relation` per parent model, seed, snapshot or source. An ephemeral parent is replaced by the relations it reads.
+- `"inputs": []` means no parents. No tag means unknown lineage.
+- `dbt clone` and `--defer` write no tag, because `ref()` can point at the `--state` environment. An incremental model, seed or snapshot keeps its previous tag.
+- `lineage` is reserved in `altertable_tags`.
+- Inputs map to [OpenLineage](https://openlineage.io/docs/spec/facets/dataset-facets/lineage) input datasets.
+
 ## Development
 
 This project is managed with [uv](https://docs.astral.sh/uv/) and [hatchling](https://hatch.pypa.io/).

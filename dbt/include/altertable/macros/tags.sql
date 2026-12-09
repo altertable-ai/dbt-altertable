@@ -15,6 +15,22 @@
       {%- do column_tags.update({column_name: column['altertable_tags']}) -%}
     {%- endfor -%}
   {%- endif -%}
+  {%- if for_relation and (relation_tags is none or relation_tags is mapping)
+      and relation.type in ['table', 'view'] and adapter.is_ducklake(relation) -%}
+    {%- set relation_tags = dict(relation_tags or {}) -%}
+    {%- for name in relation_tags if name | lower == 'lineage' -%}
+      {% do exceptions.raise_compiler_error(
+        "The tag name '" ~ name ~ "' is reserved for the lineage dbt-altertable records."
+      ) %}
+    {%- endfor -%}
+    {%- set builds_from_state = flags.WHICH == 'clone' or invocation_args_dict.get('defer') -%}
+    {%- if not builds_from_state -%}
+      {%- do relation_tags.update({'lineage': {
+        'producer': 'altertable-ai/dbt-altertable',
+        'inputs': altertable__parent_relations(model)
+      } | tojson}) -%}
+    {%- endif -%}
+  {%- endif -%}
   {%- if not relation_tags and not column_tags -%}
     {{ return(none) }}
   {%- endif -%}
@@ -56,4 +72,28 @@
       ) %}
     {%- endif -%}
   {%- endif -%}
+{%- endmacro %}
+
+
+{% macro altertable__parent_relations(node) -%}
+  {%- set parents = [] -%}
+  {%- for unique_id in node.depends_on.nodes -%}
+    {%- set parent = graph.nodes.get(unique_id) or graph.sources.get(unique_id) -%}
+    {%- if parent and parent.resource_type == 'model' and parent.config.materialized == 'ephemeral' -%}
+      {%- set relations = altertable__parent_relations(parent) -%}
+    {%- elif parent and parent.resource_type in ['model', 'seed', 'snapshot', 'source'] -%}
+      {%- set relations = [{
+        'kind': 'relation',
+        'catalog': parent.database,
+        'schema': parent.schema,
+        'table': parent.identifier if parent.resource_type == 'source' else parent.alias
+      }] -%}
+    {%- else -%}
+      {%- set relations = [] -%}
+    {%- endif -%}
+    {%- for relation in relations if relation not in parents -%}
+      {%- do parents.append(relation) -%}
+    {%- endfor -%}
+  {%- endfor -%}
+  {{ return(parents) }}
 {%- endmacro %}
