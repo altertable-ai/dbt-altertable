@@ -137,7 +137,12 @@ def relation_tags(client: Any, dbt_project: DbtProject, name: str, *, view: bool
 
 
 def lineage(*inputs: dict[str, str]) -> dict[str, Any]:
-    return {"producer": "altertable-ai/dbt-altertable", "inputs": list(inputs)}
+    """The lineage of a relation whose parents have no parents."""
+    return {
+        "producer": "altertable-ai/dbt-altertable",
+        "inputs": list(inputs),
+        "upstream": [{**relation, "inputs": []} for relation in inputs],
+    }
 
 
 def parent(dbt_project: DbtProject, table: str) -> dict[str, str]:
@@ -362,6 +367,66 @@ def test_parents_follow_ephemeral_models_to_their_relations(
     assert relation_tags(flight_client, dbt_project, CHILD_MODEL)["lineage"] == lineage(
         parent(dbt_project, PARENT_MODEL), parent(dbt_project, VIEW_MODEL)
     )
+
+
+LEFT_MODEL = "tags_left"
+RIGHT_MODEL = "tags_right"
+
+
+@pytest.mark.altertable_integration
+def test_upstream_lists_a_shared_ancestor_once_after_the_relations_that_list_it(
+    dbt_project: DbtProject, flight_client: Any
+) -> None:
+    dbt_project.write_project_yml()
+    dbt_project.write_model(PARENT_MODEL, "{{ config(materialized='table') }}\nselect 1 as id\n")
+    for side, materialized in ((LEFT_MODEL, "view"), (RIGHT_MODEL, "table")):
+        dbt_project.write_model(
+            side,
+            f"{{{{ config(materialized='{materialized}') }}}}\n"
+            f"select * from {{{{ ref('{PARENT_MODEL}') }}}}\n",
+        )
+    dbt_project.write_model(
+        CHILD_MODEL,
+        "{{ config(materialized='table') }}\n"
+        f"select * from {{{{ ref('{LEFT_MODEL}') }}}}\n"
+        f"union all select * from {{{{ ref('{RIGHT_MODEL}') }}}}\n",
+    )
+
+    dbt_project.run("run")
+
+    upstream = relation_tags(flight_client, dbt_project, CHILD_MODEL)["lineage"]["upstream"]
+    shared = parent(dbt_project, PARENT_MODEL)
+    assert sorted(upstream[:2], key=lambda relation: relation["table"]) == [
+        {**parent(dbt_project, LEFT_MODEL), "inputs": [shared]},
+        {**parent(dbt_project, RIGHT_MODEL), "inputs": [shared]},
+    ]
+    assert upstream[2:] == [{**shared, "inputs": []}]
+
+
+@pytest.mark.altertable_integration
+def test_upstream_ends_at_a_source_that_names_the_relation_itself(
+    dbt_project: DbtProject, flight_client: Any
+) -> None:
+    flight_client.query(
+        f"create table {dbt_project.qualify(SOURCE_IDENTIFIER)} as select 1 as id"
+    ).read_all()
+    dbt_project.write_project_yml()
+    dbt_project.write_models_yml("_tags_sources", SOURCE_YML)
+    dbt_project.write_model(
+        PARENT_MODEL,
+        "{{ config(materialized='table') }}\nselect * from {{ source('raw', 'events') }}\n",
+    )
+    dbt_project.write_model(
+        CHILD_MODEL,
+        f"{{{{ config(materialized='table', alias='{SOURCE_IDENTIFIER}') }}}}\n"
+        f"select * from {{{{ ref('{PARENT_MODEL}') }}}}\n",
+    )
+
+    dbt_project.run("run")
+
+    assert relation_tags(flight_client, dbt_project, SOURCE_IDENTIFIER)["lineage"]["upstream"] == [
+        {**parent(dbt_project, PARENT_MODEL), "inputs": [parent(dbt_project, SOURCE_IDENTIFIER)]}
+    ]
 
 
 @pytest.fixture

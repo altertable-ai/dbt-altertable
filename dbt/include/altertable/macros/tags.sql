@@ -25,9 +25,14 @@
     {%- endfor -%}
     {%- set builds_from_state = flags.WHICH == 'clone' or invocation_args_dict.get('defer') -%}
     {%- if not builds_from_state -%}
+      {%- set upstream = [] -%}
+      {%- do altertable__append_upstream(
+        altertable__parent_nodes(model), [altertable__relation(model)], upstream
+      ) -%}
       {%- do relation_tags.update({'lineage': {
         'producer': 'altertable-ai/dbt-altertable',
-        'inputs': altertable__parent_relations(model)
+        'inputs': altertable__parent_relations(model),
+        'upstream': upstream
       } | tojson}) -%}
     {%- endif -%}
   {%- endif -%}
@@ -75,25 +80,57 @@
 {%- endmacro %}
 
 
+{#
+  Lists each ancestor once with its own parents, breadth first, so each one comes after a relation
+  that lists it. seen starts with the built relation, so a source that names it ends the walk.
+#}
+{% macro altertable__append_upstream(nodes, seen, upstream) -%}
+  {%- set next_nodes = [] -%}
+  {%- for node in nodes -%}
+    {%- set relation = altertable__relation(node) -%}
+    {%- if relation not in seen -%}
+      {%- do seen.append(relation) -%}
+      {%- do upstream.append(dict(relation, inputs=altertable__parent_relations(node))) -%}
+      {%- do next_nodes.extend(altertable__parent_nodes(node)) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- if next_nodes -%}
+    {%- do altertable__append_upstream(next_nodes, seen, upstream) -%}
+  {%- endif -%}
+{%- endmacro %}
+
+
 {% macro altertable__parent_relations(node) -%}
   {%- set parents = [] -%}
-  {%- for unique_id in node.depends_on.nodes -%}
-    {%- set parent = graph.nodes.get(unique_id) or graph.sources.get(unique_id) -%}
-    {%- if parent and parent.resource_type == 'model' and parent.config.materialized == 'ephemeral' -%}
-      {%- set relations = altertable__parent_relations(parent) -%}
-    {%- elif parent and parent.resource_type in ['model', 'seed', 'snapshot', 'source'] -%}
-      {%- set relations = [{
-        'kind': 'relation',
-        'catalog': parent.database,
-        'schema': parent.schema,
-        'table': parent.identifier if parent.resource_type == 'source' else parent.alias
-      }] -%}
-    {%- else -%}
-      {%- set relations = [] -%}
-    {%- endif -%}
-    {%- for relation in relations if relation not in parents -%}
+  {%- for parent in altertable__parent_nodes(node) -%}
+    {%- set relation = altertable__relation(parent) -%}
+    {%- if relation not in parents -%}
       {%- do parents.append(relation) -%}
-    {%- endfor -%}
+    {%- endif -%}
   {%- endfor -%}
   {{ return(parents) }}
+{%- endmacro %}
+
+
+{% macro altertable__parent_nodes(node) -%}
+  {%- set parents = [] -%}
+  {%- for unique_id in node.get('depends_on', {}).get('nodes', []) -%}
+    {%- set parent = graph.nodes.get(unique_id) or graph.sources.get(unique_id) -%}
+    {%- if parent and parent.resource_type == 'model' and parent.config.materialized == 'ephemeral' -%}
+      {%- do parents.extend(altertable__parent_nodes(parent)) -%}
+    {%- elif parent and parent.resource_type in ['model', 'seed', 'snapshot', 'source'] -%}
+      {%- do parents.append(parent) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {{ return(parents) }}
+{%- endmacro %}
+
+
+{% macro altertable__relation(node) -%}
+  {{ return({
+    'kind': 'relation',
+    'catalog': node.database,
+    'schema': node.schema,
+    'table': node.identifier if node.resource_type == 'source' else node.alias
+  }) }}
 {%- endmacro %}
