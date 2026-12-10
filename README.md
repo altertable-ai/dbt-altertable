@@ -183,21 +183,24 @@ Tags are only ever set, never removed: a tag deleted from the configuration stay
 
 ### Lineage
 
-Each table and view built in a DuckLake catalog also gets a `lineage` tag with its direct parents, so any engine can read the lineage, versioned with the data, without `manifest.json`:
+Each table and view built in a DuckLake catalog also gets a `lineage` tag with its parents and ancestors, so any engine can read the lineage, versioned with the data, without `manifest.json`:
 
 ```json
-{"inputs": [{"catalog": "lake", "kind": "relation", "schema": "staging", "table": "stg_orders"}], "producer": "altertable-ai/dbt-altertable"}
+{"ancestors": [{"catalog": "lake", "inputs": [{"catalog": "lake", "kind": "relation", "schema": "raw", "table": "orders"}], "kind": "relation", "schema": "staging", "table": "stg_orders"}, {"catalog": "lake", "kind": "relation", "schema": "raw", "table": "orders"}], "inputs": [{"catalog": "lake", "kind": "relation", "schema": "staging", "table": "stg_orders"}], "producer": "https://github.com/altertable-ai/dbt-altertable"}
 ```
 
 ```sql
-select tags['lineage'] from duckdb_tables() where table_name = 'orders'; -- duckdb_views() for a view
+select tags['lineage'] from duckdb_tables() where schema_name = 'marts' and table_name = 'orders'; -- duckdb_views() for a view
 ```
 
 - One `relation` per parent model, seed, snapshot or source. An ephemeral parent is replaced by the relations it reads.
 - `"inputs": []` means no parents. No tag means unknown lineage.
+- `ancestors` lists the parents at any depth, each once, nearest first, with its own `inputs`.
+- A source in `ancestors` has no `inputs`, because dbt does not know its parents.
+- `inputs` and `ancestors` describe the project when this relation was built, so an ancestor's `inputs` can differ from how that ancestor was last built, for example after a partial build such as `dbt build -s stg_orders`.
 - `dbt clone` and `--defer` write no tag, because `ref()` can point at the `--state` environment. An incremental model, seed or snapshot keeps its previous tag.
 - `lineage` is reserved in `altertable_tags`.
-- Inputs map to [OpenLineage](https://openlineage.io/docs/spec/facets/dataset-facets/lineage) input datasets.
+- Inputs map to [OpenLineage](https://openlineage.io/docs/spec/facets/dataset-facets/lineage) input datasets, and each ancestor maps to an OpenLineage [lineage entry](https://openlineage.io/docs/spec/facets/job-facets/lineage).
 
 ## Development
 

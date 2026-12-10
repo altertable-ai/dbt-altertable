@@ -25,10 +25,7 @@
     {%- endfor -%}
     {%- set builds_from_state = flags.WHICH == 'clone' or invocation_args_dict.get('defer') -%}
     {%- if not builds_from_state -%}
-      {%- do relation_tags.update({'lineage': {
-        'producer': 'altertable-ai/dbt-altertable',
-        'inputs': altertable__parent_relations(model)
-      } | tojson}) -%}
+      {%- do relation_tags.update({'lineage': adapter.lineage(model.unique_id, graph) | tojson}) -%}
     {%- endif -%}
   {%- endif -%}
   {%- if not relation_tags and not column_tags -%}
@@ -72,28 +69,4 @@
       ) %}
     {%- endif -%}
   {%- endif -%}
-{%- endmacro %}
-
-
-{% macro altertable__parent_relations(node) -%}
-  {%- set parents = [] -%}
-  {%- for unique_id in node.depends_on.nodes -%}
-    {%- set parent = graph.nodes.get(unique_id) or graph.sources.get(unique_id) -%}
-    {%- if parent and parent.resource_type == 'model' and parent.config.materialized == 'ephemeral' -%}
-      {%- set relations = altertable__parent_relations(parent) -%}
-    {%- elif parent and parent.resource_type in ['model', 'seed', 'snapshot', 'source'] -%}
-      {%- set relations = [{
-        'kind': 'relation',
-        'catalog': parent.database,
-        'schema': parent.schema,
-        'table': parent.identifier if parent.resource_type == 'source' else parent.alias
-      }] -%}
-    {%- else -%}
-      {%- set relations = [] -%}
-    {%- endif -%}
-    {%- for relation in relations if relation not in parents -%}
-      {%- do parents.append(relation) -%}
-    {%- endfor -%}
-  {%- endfor -%}
-  {{ return(parents) }}
 {%- endmacro %}

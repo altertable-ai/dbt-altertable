@@ -2,6 +2,7 @@ import os
 import sys
 import threading
 import traceback
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 from types import ModuleType
@@ -72,6 +73,56 @@ def _tag_value(name: str, value: Any) -> str:
     )
 
 
+def _relation(node: Mapping[str, Any]) -> dict[str, str]:
+    table = node["identifier"] if node["resource_type"] == "source" else node["alias"]
+    return {
+        "kind": "relation",
+        "catalog": node["database"],
+        "schema": node["schema"],
+        "table": table,
+    }
+
+
+def _lineage_index(
+    graph: Mapping[str, Mapping[str, Any]],
+) -> dict[str, tuple[dict[str, str], list[str] | None]]:
+    """Each relation of the graph and the unique ids of its parents, or None for a source since
+    dbt does not know its parents. An ephemeral parent is replaced by the relations it reads."""
+    nodes = {
+        unique_id: node
+        for resources in (graph["nodes"], graph["sources"])
+        for unique_id, node in resources.items()
+        if node["resource_type"] in ("model", "seed", "snapshot", "source")
+    }
+
+    parent_ids: dict[str, list[str]] = {}
+
+    def parents_of(unique_id: str) -> list[str]:
+        if unique_id not in parent_ids:
+            ids = []
+            for parent_id in nodes[unique_id]["depends_on"].get("nodes", []):
+                parent = nodes.get(parent_id)
+                if parent is None:
+                    continue
+                if (
+                    parent["resource_type"] == "model"
+                    and parent["config"]["materialized"] == "ephemeral"
+                ):
+                    ids += parents_of(parent_id)
+                else:
+                    ids.append(parent_id)
+            parent_ids[unique_id] = list(dict.fromkeys(ids))
+        return parent_ids[unique_id]
+
+    return {
+        unique_id: (
+            _relation(node),
+            None if node["resource_type"] == "source" else parents_of(unique_id),
+        )
+        for unique_id, node in nodes.items()
+    }
+
+
 class AltertableAdapter(SQLAdapter):
     ConnectionManager = AltertableConnectionManager
     Relation = AltertableRelation
@@ -87,6 +138,7 @@ class AltertableAdapter(SQLAdapter):
 
     _warned_messages: ClassVar[set[str]] = set()
     _warned_lock: ClassVar[threading.Lock] = threading.Lock()
+    _indexed_graph: tuple[Any, dict[str, tuple[dict[str, str], list[str] | None]]] = (None, {})
 
     def valid_incremental_strategies(self) -> list[str]:
         return ["append", "delete+insert", "merge", "microbatch"]
@@ -199,6 +251,39 @@ class AltertableAdapter(SQLAdapter):
             quoted_value = _tag_value(name, value).replace("'", "''")
             assignments.append(f"\"{quoted_name}\" = '{quoted_value}'")
         return ", ".join(assignments)
+
+    @available
+    def lineage(self, unique_id: str, graph: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+        """The lineage tag of a node: its parents as inputs, and its ancestors once each, nearest
+        first, with their own inputs except sources. The node's relation is seen from the start, so
+        a source that names it ends the walk."""
+        # Indexed once per manifest. Threads that race each build an equal index.
+        indexed_graph, index = self._indexed_graph
+        if indexed_graph is not graph:
+            index = _lineage_index(graph)
+            self._indexed_graph = (graph, index)
+        queue = [unique_id]
+        seen = {tuple(index[unique_id][0].values())}
+        relations = []
+        for node_id in queue:  # appended to while read, so breadth first
+            relation, parent_ids = index[node_id]
+            if parent_ids is None:
+                relations.append(relation)
+                continue
+            inputs = []
+            for parent_id in parent_ids:
+                parent = index[parent_id][0]
+                if parent not in inputs:
+                    inputs.append(parent)
+                if tuple(parent.values()) not in seen:
+                    seen.add(tuple(parent.values()))
+                    queue.append(parent_id)
+            relations.append({**relation, "inputs": inputs})
+        return {
+            "producer": "https://github.com/altertable-ai/dbt-altertable",
+            "inputs": relations[0]["inputs"],
+            "ancestors": relations[1:],
+        }
 
     @available
     def warn_once(self, msg: str) -> None:

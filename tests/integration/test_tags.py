@@ -137,7 +137,12 @@ def relation_tags(client: Any, dbt_project: DbtProject, name: str, *, view: bool
 
 
 def lineage(*inputs: dict[str, str]) -> dict[str, Any]:
-    return {"producer": "altertable-ai/dbt-altertable", "inputs": list(inputs)}
+    """The lineage of a relation whose parents are models or seeds without parents."""
+    return {
+        "producer": "https://github.com/altertable-ai/dbt-altertable",
+        "inputs": list(inputs),
+        "ancestors": [{**relation, "inputs": []} for relation in inputs],
+    }
 
 
 def parent(dbt_project: DbtProject, table: str) -> dict[str, str]:
