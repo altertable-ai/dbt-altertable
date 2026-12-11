@@ -25,6 +25,7 @@ from dbt_common.exceptions import CompilationError, DbtDatabaseError, DbtRuntime
 from packaging.version import Version
 
 from dbt.adapters.altertable.connections import AltertableConnectionManager
+from dbt.adapters.altertable.lineage import Graph, LineageIndex
 from dbt.adapters.altertable.relation import AltertableRelation
 
 logger = AdapterLogger("Altertable")
@@ -87,6 +88,7 @@ class AltertableAdapter(SQLAdapter):
 
     _warned_messages: ClassVar[set[str]] = set()
     _warned_lock: ClassVar[threading.Lock] = threading.Lock()
+    _lineage_cache: LineageIndex | None = None
 
     def valid_incremental_strategies(self) -> list[str]:
         return ["append", "delete+insert", "merge", "microbatch"]
@@ -199,6 +201,14 @@ class AltertableAdapter(SQLAdapter):
             quoted_value = _tag_value(name, value).replace("'", "''")
             assignments.append(f"\"{quoted_name}\" = '{quoted_value}'")
         return ", ".join(assignments)
+
+    @available
+    def lineage(self, unique_id: str, graph: Graph) -> dict[str, Any]:
+        lineage_index = self._lineage_cache
+        if lineage_index is None or lineage_index.graph is not graph:
+            lineage_index = LineageIndex(graph)
+            self._lineage_cache = lineage_index
+        return lineage_index.tag_for(unique_id)
 
     @available
     def warn_once(self, msg: str) -> None:
