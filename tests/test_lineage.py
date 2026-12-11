@@ -101,16 +101,18 @@ def test_relation_identity_folds_only_ascii_case_and_preserves_spelling() -> Non
     )
 
 
-def test_adapter_uses_the_current_manifests_parents() -> None:
+def test_lineage_drops_a_parent_removed_in_the_next_manifest() -> None:
     adapter = AltertableAdapter.__new__(AltertableAdapter)
-    first = {
+    graph_with_parent = {
         "sources": {},
         "nodes": {
             "model.child": _model("child", "model.parent"),
             "model.parent": _model("parent"),
         },
     }
-    second = {"sources": {}, "nodes": {"model.child": _model("child")}}
+    graph_without_parent = {"sources": {}, "nodes": {"model.child": _model("child")}}
 
-    assert adapter.lineage("model.child", first)["inputs"] == [_relation("marts", "parent")]
-    assert adapter.lineage("model.child", second)["inputs"] == []
+    assert adapter.lineage("model.child", graph_with_parent)["inputs"] == [
+        _relation("marts", "parent")
+    ]
+    assert adapter.lineage("model.child", graph_without_parent)["inputs"] == []

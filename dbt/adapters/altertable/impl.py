@@ -204,7 +204,6 @@ class AltertableAdapter(SQLAdapter):
 
     @available
     def lineage(self, unique_id: str, graph: Graph) -> dict[str, Any]:
-        # Concurrent callers may build equivalent indexes for the same manifest.
         lineage_index = self._lineage_cache
         if lineage_index is None or lineage_index.graph is not graph:
             lineage_index = LineageIndex(graph)

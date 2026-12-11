@@ -27,7 +27,7 @@ class Relation:
 @dataclass(frozen=True)
 class LineageNode:
     relation: Relation
-    parent_ids: list[str] | None  # dbt does not know a source's parents.
+    parent_ids: list[str] | None
 
 
 class LineageIndex:
