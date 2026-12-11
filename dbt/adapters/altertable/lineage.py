@@ -3,10 +3,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from dbt.node_types import REFABLE_NODE_TYPES, NodeType
-
 Graph = Mapping[str, Mapping[str, Mapping[str, Any]]]
-RELATION_TYPES = (*REFABLE_NODE_TYPES, NodeType.Source)
+RELATION_TYPES = {"model", "seed", "snapshot", "source"}
 
 
 @dataclass(frozen=True)
@@ -49,7 +47,7 @@ class LineageIndex:
                     if parent is None:
                         continue
                     if (
-                        parent["resource_type"] == NodeType.Model
+                        parent["resource_type"] == "model"
                         and parent["config"]["materialized"] == "ephemeral"
                     ):
                         ids.extend(parents_of(parent_id))
@@ -61,7 +59,7 @@ class LineageIndex:
         self.nodes: dict[str, LineageNode] = {}
         relations = {}
         for unique_id, node in nodes.items():
-            is_source = node["resource_type"] == NodeType.Source
+            is_source = node["resource_type"] == "source"
             table = node["identifier"] if is_source else node["alias"]
             path = (node["database"], node["schema"], table)
             # bytes.lower() matches DuckDB’s ASCII-only identifier comparison.
