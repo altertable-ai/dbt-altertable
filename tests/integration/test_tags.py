@@ -365,7 +365,6 @@ def test_parents_follow_ephemeral_models_to_their_relations(
 
 @pytest.fixture
 def state_schema(dbt_project: DbtProject, flight_client: Any) -> Iterator[None]:
-    """Drops the schema that `+schema: state` builds into."""
     try:
         yield
     finally:
