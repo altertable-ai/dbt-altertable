@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
+import shutil
+from collections.abc import Iterator
+from textwrap import dedent
 from typing import Any
 
 import pytest
 
-from tests.integration._helpers import DbtProject, sql_string_literal
+from tests.integration._helpers import DbtProject, quoted_ident, sql_string_literal
 
 TABLE_MODEL = "tags_table"
 VIEW_MODEL = "tags_view"
@@ -110,7 +114,26 @@ def relation_tags(client: Any, dbt_project: DbtProject, name: str, *, view: bool
         .to_pylist()
     )
     assert len(rows) == 1, rows
-    return dict(rows[0]["tags"])
+    return {
+        name: json.loads(value) if name == "lineage" else value for name, value in rows[0]["tags"]
+    }
+
+
+def lineage(*inputs: dict[str, str]) -> dict[str, Any]:
+    return {
+        "producer": "https://github.com/altertable-ai/dbt-altertable",
+        "inputs": list(inputs),
+        "upstream": [{**relation, "inputs": []} for relation in inputs],
+    }
+
+
+def relation_input(dbt_project: DbtProject, table: str) -> dict[str, str]:
+    return {
+        "kind": "relation",
+        "catalog": dbt_project.db,
+        "schema": dbt_project.schema,
+        "table": table,
+    }
 
 
 def column_tags(client: Any, dbt_project: DbtProject, name: str) -> dict[str, dict]:
@@ -149,6 +172,7 @@ def test_table_tags_merge_config_levels_and_match_columns_case_insensitively(
         "owner": "data",
         "layer": "core",
         "governance.tags.domain": "core",
+        "lineage": lineage(),
     }
     assert column_tags(flight_client, dbt_project, TABLE_MODEL) == {
         "id": {},
@@ -170,7 +194,8 @@ def test_view_and_view_column_tags(dbt_project: DbtProject, flight_client: Any) 
     dbt_project.run("run", "--select", VIEW_MODEL)
 
     assert relation_tags(flight_client, dbt_project, VIEW_MODEL, view=True) == {
-        "layer": "presentation"
+        "layer": "presentation",
+        "lineage": lineage(),
     }
     assert column_tags(flight_client, dbt_project, VIEW_MODEL) == {
         "id": {},
@@ -193,13 +218,21 @@ def test_incremental_seed_and_snapshot_tags(dbt_project: DbtProject, flight_clie
     dbt_project.run("snapshot", "--select", SNAPSHOT)
     dbt_project.run("snapshot", "--select", SNAPSHOT)
 
-    assert relation_tags(flight_client, dbt_project, INC_MODEL) == {"layer": "marts"}
+    assert relation_tags(flight_client, dbt_project, INC_MODEL) == {
+        "layer": "marts",
+        "lineage": lineage(),
+    }
     assert column_tags(flight_client, dbt_project, INC_MODEL)["email"] == {"pii": "true"}
     rows = flight_client.query(f"select count(*) as c from {dbt_project.qualify(INC_MODEL)}")
     assert rows.read_all().to_pylist() == [{"c": 2}]
-    assert relation_tags(flight_client, dbt_project, SEED) == {"source": "csv"}
+    assert relation_tags(flight_client, dbt_project, SEED) == {
+        "source": "csv",
+        "lineage": lineage(),
+    }
     assert column_tags(flight_client, dbt_project, SEED)["email"] == {"pii": "true"}
-    assert relation_tags(flight_client, dbt_project, SNAPSHOT) == {"layer": "history"}
+    snapshot_tags = relation_tags(flight_client, dbt_project, SNAPSHOT)
+    assert snapshot_tags["layer"] == "history"
+    assert snapshot_tags["lineage"] == lineage(relation_input(dbt_project, SEED))
 
 
 @pytest.mark.altertable_integration
@@ -218,3 +251,147 @@ def test_tags_outside_ducklake_fail_clearly(dbt_project: DbtProject, scratch_cat
         f"altertable_tags is only supported in DuckLake catalogs, but {scratch_catalog} is not one"
         in failed_run.stdout
     ), failed_run.stdout
+
+
+@pytest.mark.altertable_integration
+def test_models_outside_ducklake_build_without_lineage(
+    dbt_project: DbtProject, scratch_catalog: str
+) -> None:
+    dbt_project.write_project_yml()
+    dbt_project.write_model(
+        TABLE_MODEL,
+        f"{{{{ config(materialized='table', database='{scratch_catalog}') }}}}\nselect 1 as id\n",
+    )
+
+    dbt_project.run("run", "--select", TABLE_MODEL)
+
+
+@pytest.mark.altertable_integration
+def test_model_records_model_and_source_inputs_next_to_user_tags(
+    dbt_project: DbtProject, flight_client: Any
+) -> None:
+    flight_client.query(
+        f"create table {dbt_project.qualify('tags_source_table')} as select 1 as id"
+    ).read_all()
+    dbt_project.write_project_yml()
+    dbt_project.write_models_yml(
+        "_tags_sources",
+        dedent("""\
+            version: 2
+            sources:
+              - name: raw
+                schema: "{{ target.schema }}"
+                tables:
+                  - name: events
+                    identifier: tags_source_table
+            """),
+    )
+    dbt_project.write_model(
+        "tags_parent",
+        "{{ config(materialized='table', alias='tags_parent_alias') }}\nselect 1 as id\n",
+    )
+    dbt_project.write_model(
+        "tags_child",
+        "{{ config(materialized='view', altertable_tags={'layer': 'marts'}) }}\n"
+        "select * from {{ ref('tags_parent') }}\n"
+        "union all select * from {{ source('raw', 'events') }}\n",
+    )
+
+    dbt_project.run("run")
+
+    child_tags = relation_tags(flight_client, dbt_project, "tags_child", view=True)
+    assert child_tags["layer"] == "marts"
+    assert sorted(child_tags["lineage"]["inputs"], key=lambda p: p["table"]) == [
+        relation_input(dbt_project, "tags_parent_alias"),
+        relation_input(dbt_project, "tags_source_table"),
+    ]
+
+
+@pytest.mark.altertable_integration
+def test_lineage_tag_name_is_reserved(dbt_project: DbtProject) -> None:
+    dbt_project.write_project_yml()
+    dbt_project.write_model(
+        TABLE_MODEL,
+        "{{ config(materialized='table', altertable_tags={'Lineage': 'gold'}) }}\nselect 1 as id\n",
+    )
+
+    failed_run = dbt_project.run("run", "--select", TABLE_MODEL, check=False)
+
+    assert failed_run.returncode != 0
+    assert "The tag name 'Lineage' is reserved" in failed_run.stdout, failed_run.stdout
+
+
+@pytest.mark.altertable_integration
+def test_relation_tags_must_map_names_to_values(dbt_project: DbtProject) -> None:
+    dbt_project.write_project_yml()
+    dbt_project.write_model(
+        TABLE_MODEL,
+        "{{ config(materialized='table', altertable_tags=['pii']) }}\nselect 1 as id\n",
+    )
+
+    failed_run = dbt_project.run("run", "--select", TABLE_MODEL, check=False)
+
+    assert failed_run.returncode != 0
+    assert "altertable_tags must map tag names to values" in failed_run.stdout, failed_run.stdout
+
+
+@pytest.mark.altertable_integration
+def test_lineage_records_the_inputs_of_ephemeral_models(
+    dbt_project: DbtProject, flight_client: Any
+) -> None:
+    dbt_project.write_project_yml()
+    dbt_project.write_model("tags_parent", "{{ config(materialized='table') }}\nselect 1 as id\n")
+    dbt_project.write_model("tags_view", "{{ config(materialized='view') }}\nselect 2 as id\n")
+    dbt_project.write_model(
+        "tags_ephemeral",
+        "{{ config(materialized='ephemeral') }}\n"
+        "select * from {{ ref('tags_parent') }}\n"
+        "union all select * from {{ ref('tags_view') }}\n",
+    )
+    dbt_project.write_model(
+        "tags_child",
+        "{{ config(materialized='table') }}\n"
+        "select * from {{ ref('tags_ephemeral') }}\n"
+        "union all select * from {{ ref('tags_parent') }}\n",
+    )
+
+    dbt_project.run("run")
+
+    assert relation_tags(flight_client, dbt_project, "tags_child")["lineage"] == lineage(
+        relation_input(dbt_project, "tags_parent"), relation_input(dbt_project, "tags_view")
+    )
+
+
+@pytest.fixture
+def state_schema(dbt_project: DbtProject, flight_client: Any) -> Iterator[None]:
+    try:
+        yield
+    finally:
+        schema = quoted_ident(dbt_project.db, f"{dbt_project.schema}_state")
+        flight_client.query(f"drop schema if exists {schema} cascade").read_all()
+
+
+@pytest.mark.altertable_integration
+@pytest.mark.usefixtures("state_schema")
+@pytest.mark.parametrize(
+    ("command", "view"), [(("run", "--defer"), False), (("clone",), True)], ids=["defer", "clone"]
+)
+def test_defer_and_clone_record_no_lineage(
+    dbt_project: DbtProject, flight_client: Any, command: tuple[str, ...], view: bool
+) -> None:
+    dbt_project.write_project_yml(models={"+schema": "state"})
+    dbt_project.write_model("tags_parent", "{{ config(materialized='table') }}\nselect 1 as id\n")
+    dbt_project.write_model(
+        "tags_child",
+        "{{ config(materialized='table', altertable_tags={'layer': 'marts'}) }}\n"
+        "select * from {{ ref('tags_parent') }}\n",
+    )
+    dbt_project.run("run")
+    state = dbt_project.base / "state"
+    state.mkdir()
+    shutil.copy(dbt_project.base / "target" / "manifest.json", state)
+    dbt_project.write_project_yml()
+
+    dbt_project.run(*command, "--select", "tags_child", "--state", str(state))
+
+    assert relation_tags(flight_client, dbt_project, "tags_child", view=view) == {"layer": "marts"}

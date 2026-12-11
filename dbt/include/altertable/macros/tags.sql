@@ -15,6 +15,19 @@
       {%- do column_tags.update({column_name: column['altertable_tags']}) -%}
     {%- endfor -%}
   {%- endif -%}
+  {%- if for_relation and (relation_tags is none or relation_tags is mapping)
+      and relation.type in ['table', 'view'] and adapter.is_ducklake(relation) -%}
+    {%- set relation_tags = dict(relation_tags or {}) -%}
+    {%- for name in relation_tags if name | lower == 'lineage' -%}
+      {% do exceptions.raise_compiler_error(
+        "The tag name '" ~ name ~ "' is reserved for the lineage dbt-altertable records."
+      ) %}
+    {%- endfor -%}
+    {%- set builds_from_state = flags.WHICH == 'clone' or invocation_args_dict.get('defer') -%}
+    {%- if not builds_from_state -%}
+      {%- do relation_tags.update({'lineage': adapter.lineage(model.unique_id, graph) | tojson}) -%}
+    {%- endif -%}
+  {%- endif -%}
   {%- if not relation_tags and not column_tags -%}
     {{ return(none) }}
   {%- endif -%}
