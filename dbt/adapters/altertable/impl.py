@@ -205,11 +205,11 @@ class AltertableAdapter(SQLAdapter):
     @available
     def lineage(self, unique_id: str, graph: Graph) -> dict[str, Any]:
         # Concurrent callers may build equivalent indexes for the same manifest.
-        index = self._lineage_cache
-        if index is None or index.graph is not graph:
-            index = LineageIndex(graph)
-            self._lineage_cache = index
-        return index.tag_for(unique_id)
+        lineage_index = self._lineage_cache
+        if lineage_index is None or lineage_index.graph is not graph:
+            lineage_index = LineageIndex(graph)
+            self._lineage_cache = lineage_index
+        return lineage_index.tag_for(unique_id)
 
     @available
     def warn_once(self, msg: str) -> None:
