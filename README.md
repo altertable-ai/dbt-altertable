@@ -183,23 +183,22 @@ Tags are only ever set, never removed: a tag deleted from the configuration stay
 
 ### Lineage
 
-Each table and view also gets a `lineage` tag with its parents and ancestors, so any engine can read the lineage, versioned with the data:
+Each table and view carries a `lineage` tag with its direct inputs and all upstream relations as of its dbt build. DuckLake versions the tag with the data.
 
 ```json
-{"ancestors": [{"catalog": "lake", "inputs": [{"catalog": "lake", "kind": "relation", "schema": "raw", "table": "orders"}], "kind": "relation", "schema": "staging", "table": "stg_orders"}, {"catalog": "lake", "kind": "relation", "schema": "raw", "table": "orders"}], "inputs": [{"catalog": "lake", "kind": "relation", "schema": "staging", "table": "stg_orders"}], "producer": "https://github.com/altertable-ai/dbt-altertable"}
+{"inputs": [{"catalog": "lake", "kind": "relation", "schema": "staging", "table": "stg_orders"}], "producer": "https://github.com/altertable-ai/dbt-altertable", "upstream": [{"catalog": "lake", "inputs": [{"catalog": "lake", "kind": "relation", "schema": "raw", "table": "orders"}], "kind": "relation", "schema": "staging", "table": "stg_orders"}, {"catalog": "lake", "kind": "relation", "schema": "raw", "table": "orders"}]}
 ```
 
 ```sql
 select tags['lineage'] from duckdb_tables() where schema_name = 'marts' and table_name = 'orders'; -- duckdb_views() for a view
 ```
 
-- One `relation` per parent model, seed, snapshot or source. An ephemeral parent is replaced by the relations it reads.
-- `"inputs": []` means no parents. No tag means unknown lineage, as after `dbt clone` or `--defer`.
-- `ancestors` lists the parents at any depth, each once, nearest first, with its own `inputs`.
-- A source in `ancestors` has no `inputs`, because dbt does not know its parents.
-- `inputs` and `ancestors` describe the project when this relation was built, so an ancestor's `inputs` can differ from how that ancestor was last built, for example after a partial build such as `dbt build -s stg_orders`.
+- `inputs` lists the relations this table reads directly. An ephemeral model contributes the relations it reads.
+- `"inputs": []` means dbt found no inputs. A missing tag means the lineage is unknown, as after `dbt clone` or `--defer`.
+- `upstream` lists every upstream relation once, nearest first, with its own `inputs`. A source omits `inputs` when dbt does not know what feeds it.
+- A partial build can change a relation's inputs while downstream tables retain the upstream lineage from their last builds.
 - `lineage` is reserved in `altertable_tags`.
-- Inputs map to [OpenLineage](https://openlineage.io/docs/spec/facets/dataset-facets/lineage) input datasets, and each ancestor maps to an OpenLineage [lineage entry](https://openlineage.io/docs/spec/facets/job-facets/lineage).
+- The direct inputs map to input datasets in the [OpenLineage Lineage Dataset Facet](https://openlineage.io/docs/spec/facets/dataset-facets/lineage/). The `upstream` list is specific to the Altertable tag.
 
 ## Development
 

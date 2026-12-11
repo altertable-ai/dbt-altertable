@@ -120,15 +120,14 @@ def relation_tags(client: Any, dbt_project: DbtProject, name: str, *, view: bool
 
 
 def lineage(*inputs: dict[str, str]) -> dict[str, Any]:
-    """The lineage of a relation whose parents are models or seeds without parents."""
     return {
         "producer": "https://github.com/altertable-ai/dbt-altertable",
         "inputs": list(inputs),
-        "ancestors": [{**relation, "inputs": []} for relation in inputs],
+        "upstream": [{**relation, "inputs": []} for relation in inputs],
     }
 
 
-def parent(dbt_project: DbtProject, table: str) -> dict[str, str]:
+def relation_input(dbt_project: DbtProject, table: str) -> dict[str, str]:
     return {
         "kind": "relation",
         "catalog": dbt_project.db,
@@ -233,7 +232,7 @@ def test_incremental_seed_and_snapshot_tags(dbt_project: DbtProject, flight_clie
     assert column_tags(flight_client, dbt_project, SEED)["email"] == {"pii": "true"}
     snapshot_tags = relation_tags(flight_client, dbt_project, SNAPSHOT)
     assert snapshot_tags["layer"] == "history"
-    assert snapshot_tags["lineage"] == lineage(parent(dbt_project, SEED))
+    assert snapshot_tags["lineage"] == lineage(relation_input(dbt_project, SEED))
 
 
 @pytest.mark.altertable_integration
@@ -268,7 +267,7 @@ def test_models_outside_ducklake_build_without_lineage(
 
 
 @pytest.mark.altertable_integration
-def test_model_records_model_and_source_parents_next_to_user_tags(
+def test_model_records_model_and_source_inputs_next_to_user_tags(
     dbt_project: DbtProject, flight_client: Any
 ) -> None:
     flight_client.query(
@@ -303,8 +302,8 @@ def test_model_records_model_and_source_parents_next_to_user_tags(
     child_tags = relation_tags(flight_client, dbt_project, "tags_child", view=True)
     assert child_tags["layer"] == "marts"
     assert sorted(child_tags["lineage"]["inputs"], key=lambda p: p["table"]) == [
-        parent(dbt_project, "tags_parent_alias"),
-        parent(dbt_project, "tags_source_table"),
+        relation_input(dbt_project, "tags_parent_alias"),
+        relation_input(dbt_project, "tags_source_table"),
     ]
 
 
@@ -337,7 +336,7 @@ def test_relation_tags_must_map_names_to_values(dbt_project: DbtProject) -> None
 
 
 @pytest.mark.altertable_integration
-def test_parents_follow_ephemeral_models_to_their_relations(
+def test_lineage_records_the_inputs_of_ephemeral_models(
     dbt_project: DbtProject, flight_client: Any
 ) -> None:
     dbt_project.write_project_yml()
@@ -359,7 +358,7 @@ def test_parents_follow_ephemeral_models_to_their_relations(
     dbt_project.run("run")
 
     assert relation_tags(flight_client, dbt_project, "tags_child")["lineage"] == lineage(
-        parent(dbt_project, "tags_parent"), parent(dbt_project, "tags_view")
+        relation_input(dbt_project, "tags_parent"), relation_input(dbt_project, "tags_view")
     )
 
 
