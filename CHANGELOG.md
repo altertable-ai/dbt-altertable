@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/altertable-ai/dbt-altertable/compare/dbt-altertable-v0.3.0...dbt-altertable-v0.4.0) (2026-12-11)
+
+
+### Features
+
+* record direct inputs and upstream lineage in DuckLake tags ([40e234f](https://github.com/altertable-ai/dbt-altertable/commit/40e234f83961656c3026d7ba4bf52e1b80eaa4a5))
+
+
+### Bug Fixes
+
+* use upstream for build-time lineage ([#78](https://github.com/altertable-ai/dbt-altertable/issues/78)) ([8272840](https://github.com/altertable-ai/dbt-altertable/commit/8272840f06bb357e3ae02e8fbdab29afe281b61f))
+
 ## [0.3.0](https://github.com/altertable-ai/dbt-altertable/compare/dbt-altertable-v0.2.18...dbt-altertable-v0.3.0) (2026-12-07)
 
 
