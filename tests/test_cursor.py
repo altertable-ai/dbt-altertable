@@ -86,6 +86,25 @@ def test_fetchmany_advances_position_across_calls_and_returns_empty_when_exhaust
     assert cursor_with_result.fetchmany(2) == []
 
 
+def test_fetchmany_honors_arraysize_and_an_explicit_size(
+    cursor_with_result: AltertableCursor,
+):
+    assert cursor_with_result.arraysize == 1
+    cursor_with_result.arraysize = 2
+    assert cursor_with_result.fetchmany(0) == []
+    assert cursor_with_result.fetchmany() == [(1, "a"), (2, "b")]
+    assert cursor_with_result.fetchmany(1) == [(3, "c")]
+
+
+def test_fetchmany_rejects_negative_size_without_rewinding_cursor(
+    cursor_with_result: AltertableCursor,
+):
+    assert cursor_with_result.fetchone() == (1, "a")
+    with pytest.raises(ValueError, match="non-negative"):
+        cursor_with_result.fetchmany(-1)
+    assert cursor_with_result.fetchone() == (2, "b")
+
+
 def test_fetchall_after_partial_consumption_returns_only_remaining_rows(
     cursor_with_result: AltertableCursor,
 ):
