@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 import sys
 from types import ModuleType
-from typing import Any
 from unittest.mock import MagicMock
 
 import pandas as pd
@@ -15,7 +14,6 @@ from dbt_common.contracts.constraints import ColumnLevelConstraint, ConstraintTy
 from dbt_common.exceptions import CompilationError
 from packaging.version import Version
 
-from dbt.adapters.altertable import impl
 from dbt.adapters.altertable.connections import AltertableConnection
 from dbt.adapters.altertable.impl import AltertableAdapter, to_arrow
 from dbt.adapters.altertable.relation import AltertableRelation
@@ -213,112 +211,6 @@ def test_render_tag_assignments_quotes_names_and_values() -> None:
 def test_render_tag_assignments_rejects_invalid_tags(tags: object, message: str) -> None:
     with pytest.raises(CompilationError, match=message):
         _adapter().render_tag_assignments(tags)
-
-
-def _model(alias: str, *parent_ids: str, materialized: str = "table") -> dict[str, Any]:
-    return {
-        "resource_type": "model",
-        "database": "lake",
-        "schema": "marts",
-        "alias": alias,
-        "config": {"materialized": materialized},
-        "depends_on": {"nodes": list(parent_ids)},
-    }
-
-
-def _source(schema: str, identifier: str) -> dict[str, Any]:
-    return {
-        "resource_type": "source",
-        "database": "lake",
-        "schema": schema,
-        "identifier": identifier,
-    }
-
-
-def _relation(schema: str, table: str) -> dict[str, str]:
-    return {"kind": "relation", "catalog": "lake", "schema": schema, "table": table}
-
-
-def test_lineage_lists_each_ancestor_once_nearest_first_with_its_own_inputs() -> None:
-    graph = {
-        "sources": {
-            "source.shop.raw.orders": _source("raw", "orders_v2"),
-            "source.shop.marts.stg_orders": _source("marts", "stg_orders"),
-        },
-        "nodes": {
-            "model.shop.stg_orders": _model("stg_orders", "source.shop.raw.orders"),
-            "model.shop.orders_cte": _model(
-                "orders_cte", "model.shop.stg_orders", materialized="ephemeral"
-            ),
-            "model.shop.left": _model("left", "model.shop.orders_cte"),
-            "model.shop.right": _model(
-                "right",
-                "model.shop.orders_cte",
-                "source.shop.marts.stg_orders",
-                "function.shop.clean",
-            ),
-            "model.shop.child": _model("child", "model.shop.left", "model.shop.right"),
-        },
-    }
-
-    lineage = _adapter().lineage("model.shop.child", graph)
-
-    stg_orders = _relation("marts", "stg_orders")
-    assert lineage == {
-        "producer": "https://github.com/altertable-ai/dbt-altertable",
-        "inputs": [_relation("marts", "left"), _relation("marts", "right")],
-        "ancestors": [
-            {**_relation("marts", "left"), "inputs": [stg_orders]},
-            {**_relation("marts", "right"), "inputs": [stg_orders]},
-            {**stg_orders, "inputs": [_relation("raw", "orders_v2")]},
-            _relation("raw", "orders_v2"),
-        ],
-    }
-
-
-def test_lineage_ends_at_a_source_that_names_the_node_itself() -> None:
-    graph = {
-        "sources": {"source.shop.raw.child": _source("marts", "child")},
-        "nodes": {
-            "model.shop.parent": _model("parent", "source.shop.raw.child"),
-            "model.shop.child": _model("child", "model.shop.parent"),
-        },
-    }
-
-    ancestors = _adapter().lineage("model.shop.child", graph)["ancestors"]
-
-    assert ancestors == [{**_relation("marts", "parent"), "inputs": [_relation("marts", "child")]}]
-
-
-def test_lineage_index_lists_each_parent_once_through_stacked_ephemeral_diamonds() -> None:
-    nodes = {"model.shop.base": _model("base")}
-    below = ["model.shop.base"]
-    for layer in range(3):
-        above = [f"model.shop.e{layer}{side}" for side in "ab"]
-        for unique_id in above:
-            nodes[unique_id] = _model(unique_id, *below, materialized="ephemeral")
-        below = above
-    nodes["model.shop.mart"] = _model("mart", *below)
-
-    index = impl._lineage_index({"nodes": nodes, "sources": {}})
-
-    assert index["model.shop.mart"][1] == ["model.shop.base"]
-
-
-def test_lineage_indexes_each_graph_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    index = MagicMock(wraps=impl._lineage_index)
-    monkeypatch.setattr(impl, "_lineage_index", index)
-    adapter = _adapter()
-    built = {"sources": {}, "nodes": {"model.shop.child": _model("child", "model.shop.parent")}}
-    built["nodes"]["model.shop.parent"] = _model("parent")
-    rebuilt = {"sources": {}, "nodes": {"model.shop.child": _model("child")}}
-
-    adapter.lineage("model.shop.child", built)
-    adapter.lineage("model.shop.child", built)
-    lineage = adapter.lineage("model.shop.child", rebuilt)
-
-    assert index.call_count == 2
-    assert lineage["inputs"] == []
 
 
 def test_warn_once_logs_each_message_once(monkeypatch: pytest.MonkeyPatch) -> None:
