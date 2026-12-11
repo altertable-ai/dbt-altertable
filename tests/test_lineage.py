@@ -28,7 +28,7 @@ def _relation(schema: str, table: str) -> dict[str, str]:
     return {"kind": "relation", "catalog": "lake", "schema": schema, "table": table}
 
 
-def test_lineage_lists_each_ancestor_once_nearest_first_with_its_own_inputs() -> None:
+def test_lineage_lists_each_upstream_relation_once_nearest_first_with_its_inputs() -> None:
     graph = {
         "sources": {
             "source.shop.raw.orders": _source("raw", "orders_v2"),
@@ -56,7 +56,7 @@ def test_lineage_lists_each_ancestor_once_nearest_first_with_its_own_inputs() ->
     assert lineage == {
         "producer": "https://github.com/altertable-ai/dbt-altertable",
         "inputs": [_relation("marts", "left"), _relation("marts", "right")],
-        "ancestors": [
+        "upstream": [
             {**_relation("marts", "left"), "inputs": [stg_orders]},
             {**_relation("marts", "right"), "inputs": [stg_orders]},
             {**stg_orders, "inputs": [_relation("raw", "orders_v2")]},
@@ -74,9 +74,9 @@ def test_lineage_ends_at_a_source_that_names_the_node_itself() -> None:
         },
     }
 
-    ancestors = LineageIndex(graph).tag_for("model.shop.child")["ancestors"]
+    upstream = LineageIndex(graph).tag_for("model.shop.child")["upstream"]
 
-    assert ancestors == [{**_relation("marts", "parent"), "inputs": [_relation("marts", "child")]}]
+    assert upstream == [{**_relation("marts", "parent"), "inputs": [_relation("marts", "child")]}]
 
 
 def test_relation_identity_folds_only_ascii_case_and_preserves_spelling() -> None:
@@ -93,7 +93,7 @@ def test_relation_identity_folds_only_ascii_case_and_preserves_spelling() -> Non
 
     assert (
         tag["inputs"]
-        == tag["ancestors"]
+        == tag["upstream"]
         == [
             _relation("Raw", "Évents"),
             _relation("Raw", "évents"),

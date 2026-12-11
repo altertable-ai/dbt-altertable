@@ -93,5 +93,5 @@ class LineageIndex:
         return {
             "producer": "https://github.com/altertable-ai/dbt-altertable",
             "inputs": root["inputs"],
-            "ancestors": list(relations.values()),
+            "upstream": list(relations.values()),
         }
