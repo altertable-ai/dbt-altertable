@@ -1,14 +1,12 @@
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
-from string import ascii_lowercase, ascii_uppercase
 from typing import Any
 
 from dbt.node_types import REFABLE_NODE_TYPES, NodeType
 
 Graph = Mapping[str, Mapping[str, Mapping[str, Any]]]
 RELATION_TYPES = (*REFABLE_NODE_TYPES, NodeType.Source)
-ASCII_LOWER = str.maketrans(ascii_uppercase, ascii_lowercase)
 
 
 @dataclass(frozen=True)
@@ -66,8 +64,8 @@ class LineageIndex:
             is_source = node["resource_type"] == NodeType.Source
             table = node["identifier"] if is_source else node["alias"]
             path = (node["database"], node["schema"], table)
-            # DuckDB compares identifiers using ASCII case folding and preserves their spelling.
-            key = tuple(part.translate(ASCII_LOWER) if part is not None else None for part in path)
+            # bytes.lower() matches DuckDB’s ASCII-only identifier comparison.
+            key = tuple(part.encode().lower() if part is not None else None for part in path)
             relation = relations.setdefault(key, Relation(*path))
             self.nodes[unique_id] = LineageNode(
                 relation, None if is_source else parents_of(unique_id)

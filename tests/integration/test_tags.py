@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 from collections.abc import Iterator
+from textwrap import dedent
 from typing import Any
 
 import pytest
@@ -92,24 +93,6 @@ seeds:
       - name: email
         altertable_tags:
           pii: "true"
-"""
-
-
-PARENT_MODEL = "tags_parent"
-PARENT_ALIAS = "tags_parent_alias"
-EPHEMERAL_MODEL = "tags_ephemeral"
-CHILD_MODEL = "tags_child"
-SOURCE_IDENTIFIER = "tags_source_table"
-
-SOURCE_YML = f"""\
-version: 2
-
-sources:
-  - name: raw
-    schema: "{{{{ target.schema }}}}"
-    tables:
-      - name: events
-        identifier: {SOURCE_IDENTIFIER}
 """
 
 
@@ -289,28 +272,39 @@ def test_model_records_model_and_source_parents_next_to_user_tags(
     dbt_project: DbtProject, flight_client: Any
 ) -> None:
     flight_client.query(
-        f"create table {dbt_project.qualify(SOURCE_IDENTIFIER)} as select 1 as id"
+        f"create table {dbt_project.qualify('tags_source_table')} as select 1 as id"
     ).read_all()
     dbt_project.write_project_yml()
-    dbt_project.write_models_yml("_tags_sources", SOURCE_YML)
-    dbt_project.write_model(
-        PARENT_MODEL,
-        f"{{{{ config(materialized='table', alias='{PARENT_ALIAS}') }}}}\nselect 1 as id\n",
+    dbt_project.write_models_yml(
+        "_tags_sources",
+        dedent("""\
+            version: 2
+            sources:
+              - name: raw
+                schema: "{{ target.schema }}"
+                tables:
+                  - name: events
+                    identifier: tags_source_table
+            """),
     )
     dbt_project.write_model(
-        CHILD_MODEL,
+        "tags_parent",
+        "{{ config(materialized='table', alias='tags_parent_alias') }}\nselect 1 as id\n",
+    )
+    dbt_project.write_model(
+        "tags_child",
         "{{ config(materialized='view', altertable_tags={'layer': 'marts'}) }}\n"
-        f"select * from {{{{ ref('{PARENT_MODEL}') }}}}\n"
+        "select * from {{ ref('tags_parent') }}\n"
         "union all select * from {{ source('raw', 'events') }}\n",
     )
 
     dbt_project.run("run")
 
-    child_tags = relation_tags(flight_client, dbt_project, CHILD_MODEL, view=True)
+    child_tags = relation_tags(flight_client, dbt_project, "tags_child", view=True)
     assert child_tags["layer"] == "marts"
     assert sorted(child_tags["lineage"]["inputs"], key=lambda p: p["table"]) == [
-        parent(dbt_project, PARENT_ALIAS),
-        parent(dbt_project, SOURCE_IDENTIFIER),
+        parent(dbt_project, "tags_parent_alias"),
+        parent(dbt_project, "tags_source_table"),
     ]
 
 
@@ -347,25 +341,25 @@ def test_parents_follow_ephemeral_models_to_their_relations(
     dbt_project: DbtProject, flight_client: Any
 ) -> None:
     dbt_project.write_project_yml()
-    dbt_project.write_model(PARENT_MODEL, "{{ config(materialized='table') }}\nselect 1 as id\n")
-    dbt_project.write_model(VIEW_MODEL, "{{ config(materialized='view') }}\nselect 2 as id\n")
+    dbt_project.write_model("tags_parent", "{{ config(materialized='table') }}\nselect 1 as id\n")
+    dbt_project.write_model("tags_view", "{{ config(materialized='view') }}\nselect 2 as id\n")
     dbt_project.write_model(
-        EPHEMERAL_MODEL,
+        "tags_ephemeral",
         "{{ config(materialized='ephemeral') }}\n"
-        f"select * from {{{{ ref('{PARENT_MODEL}') }}}}\n"
-        f"union all select * from {{{{ ref('{VIEW_MODEL}') }}}}\n",
+        "select * from {{ ref('tags_parent') }}\n"
+        "union all select * from {{ ref('tags_view') }}\n",
     )
     dbt_project.write_model(
-        CHILD_MODEL,
+        "tags_child",
         "{{ config(materialized='table') }}\n"
-        f"select * from {{{{ ref('{EPHEMERAL_MODEL}') }}}}\n"
-        f"union all select * from {{{{ ref('{PARENT_MODEL}') }}}}\n",
+        "select * from {{ ref('tags_ephemeral') }}\n"
+        "union all select * from {{ ref('tags_parent') }}\n",
     )
 
     dbt_project.run("run")
 
-    assert relation_tags(flight_client, dbt_project, CHILD_MODEL)["lineage"] == lineage(
-        parent(dbt_project, PARENT_MODEL), parent(dbt_project, VIEW_MODEL)
+    assert relation_tags(flight_client, dbt_project, "tags_child")["lineage"] == lineage(
+        parent(dbt_project, "tags_parent"), parent(dbt_project, "tags_view")
     )
 
 
@@ -388,11 +382,11 @@ def test_defer_and_clone_record_no_lineage(
     dbt_project: DbtProject, flight_client: Any, command: tuple[str, ...], view: bool
 ) -> None:
     dbt_project.write_project_yml(models={"+schema": "state"})
-    dbt_project.write_model(PARENT_MODEL, "{{ config(materialized='table') }}\nselect 1 as id\n")
+    dbt_project.write_model("tags_parent", "{{ config(materialized='table') }}\nselect 1 as id\n")
     dbt_project.write_model(
-        CHILD_MODEL,
+        "tags_child",
         "{{ config(materialized='table', altertable_tags={'layer': 'marts'}) }}\n"
-        f"select * from {{{{ ref('{PARENT_MODEL}') }}}}\n",
+        "select * from {{ ref('tags_parent') }}\n",
     )
     dbt_project.run("run")
     state = dbt_project.base / "state"
@@ -400,6 +394,6 @@ def test_defer_and_clone_record_no_lineage(
     shutil.copy(dbt_project.base / "target" / "manifest.json", state)
     dbt_project.write_project_yml()
 
-    dbt_project.run(*command, "--select", CHILD_MODEL, "--state", str(state))
+    dbt_project.run(*command, "--select", "tags_child", "--state", str(state))
 
-    assert relation_tags(flight_client, dbt_project, CHILD_MODEL, view=view) == {"layer": "marts"}
+    assert relation_tags(flight_client, dbt_project, "tags_child", view=view) == {"layer": "marts"}

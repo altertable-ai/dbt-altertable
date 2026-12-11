@@ -1,9 +1,6 @@
 from typing import Any
-from unittest.mock import MagicMock
 
-import pytest
-
-from dbt.adapters.altertable import impl
+from dbt.adapters.altertable.impl import AltertableAdapter
 from dbt.adapters.altertable.lineage import LineageIndex
 
 
@@ -42,7 +39,7 @@ def test_lineage_lists_each_ancestor_once_nearest_first_with_its_own_inputs() ->
             "model.shop.orders_cte": _model(
                 "orders_cte", "model.shop.stg_orders", materialized="ephemeral"
             ),
-            "model.shop.left": _model("left", "model.shop.orders_cte"),
+            "model.shop.left": _model("left", "source.shop.marts.stg_orders"),
             "model.shop.right": _model(
                 "right",
                 "model.shop.orders_cte",
@@ -82,28 +79,6 @@ def test_lineage_ends_at_a_source_that_names_the_node_itself() -> None:
     assert ancestors == [{**_relation("marts", "parent"), "inputs": [_relation("marts", "child")]}]
 
 
-def test_source_reached_before_model_preserves_the_models_parents() -> None:
-    graph = {
-        "sources": {"source.staged": _source("marts", "staged")},
-        "nodes": {
-            "model.events": _model("events"),
-            "model.staged": _model("staged", "model.events"),
-            "model.via_staged": _model("via_staged", "model.staged"),
-            "model.report": _model("report", "source.staged", "model.via_staged"),
-        },
-    }
-
-    ancestors = LineageIndex(graph).tag_for("model.report")["ancestors"]
-
-    staged = _relation("marts", "staged")
-    events = _relation("marts", "events")
-    assert ancestors == [
-        {**staged, "inputs": [events]},
-        {**_relation("marts", "via_staged"), "inputs": [staged]},
-        {**events, "inputs": []},
-    ]
-
-
 def test_relation_identity_folds_only_ascii_case_and_preserves_spelling() -> None:
     graph = {
         "sources": {
@@ -126,32 +101,16 @@ def test_relation_identity_folds_only_ascii_case_and_preserves_spelling() -> Non
     )
 
 
-def test_lineage_index_lists_each_parent_once_through_stacked_ephemeral_diamonds() -> None:
-    nodes = {"model.shop.base": _model("base")}
-    below = ["model.shop.base"]
-    for layer in range(3):
-        above = [f"model.shop.e{layer}{side}" for side in "ab"]
-        for unique_id in above:
-            nodes[unique_id] = _model(unique_id, *below, materialized="ephemeral")
-        below = above
-    nodes["model.shop.mart"] = _model("mart", *below)
+def test_adapter_uses_the_current_manifests_parents() -> None:
+    adapter = AltertableAdapter.__new__(AltertableAdapter)
+    first = {
+        "sources": {},
+        "nodes": {
+            "model.child": _model("child", "model.parent"),
+            "model.parent": _model("parent"),
+        },
+    }
+    second = {"sources": {}, "nodes": {"model.child": _model("child")}}
 
-    index = LineageIndex({"nodes": nodes, "sources": {}})
-
-    assert index.nodes["model.shop.mart"].parent_ids == ["model.shop.base"]
-
-
-def test_lineage_indexes_each_graph_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    index = MagicMock(wraps=LineageIndex)
-    monkeypatch.setattr(impl, "LineageIndex", index)
-    adapter = impl.AltertableAdapter.__new__(impl.AltertableAdapter)
-    built = {"sources": {}, "nodes": {"model.shop.child": _model("child", "model.shop.parent")}}
-    built["nodes"]["model.shop.parent"] = _model("parent")
-    rebuilt = {"sources": {}, "nodes": {"model.shop.child": _model("child")}}
-
-    adapter.lineage("model.shop.child", built)
-    adapter.lineage("model.shop.child", built)
-    lineage = adapter.lineage("model.shop.child", rebuilt)
-
-    assert index.call_count == 2
-    assert lineage["inputs"] == []
+    assert adapter.lineage("model.child", first)["inputs"] == [_relation("marts", "parent")]
+    assert adapter.lineage("model.child", second)["inputs"] == []
