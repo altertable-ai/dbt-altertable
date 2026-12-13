@@ -181,6 +181,25 @@ models:
 
 Tags are only ever set, never removed: a tag deleted from the configuration stays on incremental models, seeds and snapshots, which dbt doesn't rebuild on every run. Tables and views are rebuilt on every run, so they only carry the tags currently configured. Read tags from the `tags` column of `duckdb_tables()`, `duckdb_views()` and `duckdb_columns()`.
 
+### Lineage
+
+Each table and view carries a `lineage` tag with its direct inputs and all upstream relations as of its dbt build. DuckLake versions the tag with the data.
+
+```json
+{"inputs": [{"catalog": "lake", "kind": "relation", "schema": "staging", "table": "stg_orders"}], "producer": "https://github.com/altertable-ai/dbt-altertable", "upstream": [{"catalog": "lake", "inputs": [{"catalog": "lake", "kind": "relation", "schema": "raw", "table": "orders"}], "kind": "relation", "schema": "staging", "table": "stg_orders"}, {"catalog": "lake", "kind": "relation", "schema": "raw", "table": "orders"}]}
+```
+
+```sql
+select tags['lineage'] from duckdb_tables() where schema_name = 'marts' and table_name = 'orders'; -- duckdb_views() for a view
+```
+
+- `inputs` lists the relations this table reads directly. An ephemeral model contributes the relations it reads.
+- `"inputs": []` means dbt found no inputs. A missing tag means the lineage is unknown, as after `dbt clone` or `--defer`.
+- `upstream` lists every upstream relation once, nearest first, with its own `inputs`. A source omits `inputs` when dbt does not know what feeds it.
+- A partial build can change a relation's inputs while downstream tables retain the upstream lineage from their last builds.
+- `lineage` is reserved in `altertable_tags`.
+- The direct inputs map to input datasets in the [OpenLineage Lineage Dataset Facet](https://openlineage.io/docs/spec/facets/dataset-facets/lineage/). The `upstream` list is specific to the Altertable tag.
+
 ## Development
 
 This project is managed with [uv](https://docs.astral.sh/uv/) and [hatchling](https://hatch.pypa.io/).
