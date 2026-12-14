@@ -8,15 +8,19 @@
   tags whose value is unchanged.
 #}
 {% macro altertable__apply_tags(relation, model, for_relation=true, for_columns=true) -%}
+  {%- set taggable = relation.type in ['table', 'view'] and adapter.is_ducklake(relation) -%}
   {%- set relation_tags = config.get('altertable_tags') if for_relation else none -%}
   {%- set column_tags = {} -%}
   {%- if for_columns -%}
-    {%- for column_name, column in (model.columns or {}).items() if column.get('altertable_tags') -%}
-      {%- do column_tags.update({column_name: column['altertable_tags']}) -%}
+    {%- set persisted_dbt_tags = config.get('altertable_persist_column_tags') if taggable else none -%}
+    {%- for column_name, column in (model.columns or {}).items() -%}
+      {%- set tags = adapter.with_dbt_tags(column.get('altertable_tags'), column, persisted_dbt_tags) -%}
+      {%- if tags -%}
+        {%- do column_tags.update({column_name: tags}) -%}
+      {%- endif -%}
     {%- endfor -%}
   {%- endif -%}
-  {%- if for_relation and (relation_tags is none or relation_tags is mapping)
-      and relation.type in ['table', 'view'] and adapter.is_ducklake(relation) -%}
+  {%- if for_relation and (relation_tags is none or relation_tags is mapping) and taggable -%}
     {%- set relation_tags = dict(relation_tags or {}) -%}
     {%- for name in relation_tags if name | lower == 'lineage' -%}
       {% do exceptions.raise_compiler_error(
@@ -64,7 +68,7 @@
     {%- endfor -%}
     {%- if missing -%}
       {% do exceptions.warn(
-        "In relation " ~ relation.render() ~ ": altertable_tags are set on columns that are not present in the database: "
+        "In relation " ~ relation.render() ~ ": tags are set on columns that are not present in the database: "
         ~ missing | join(", ")
       ) %}
     {%- endif -%}

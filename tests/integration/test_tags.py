@@ -29,6 +29,19 @@ models:
           pii: true
 """
 
+DBT_TAGS_YML = f"""\
+version: 2
+
+models:
+  - name: {TABLE_MODEL}
+    config:
+      tags: [pii]
+    columns:
+      - name: email
+        config:
+          tags: [pii, critical, nightly]
+"""
+
 VIEW_YML = f"""\
 version: 2
 
@@ -182,6 +195,29 @@ def test_table_tags_merge_config_levels_and_match_columns_case_insensitively(
 
 
 @pytest.mark.altertable_integration
+def test_column_dbt_tags_listed_at_any_config_level_become_ducklake_tags(
+    dbt_project: DbtProject, flight_client: Any
+) -> None:
+    dbt_project.write_project_yml(
+        models={"+materialized": "table", "+altertable_persist_column_tags": ["pii"]},
+    )
+    dbt_project.write_model(
+        TABLE_MODEL,
+        "{{ config(altertable_persist_column_tags=['critical']) }}\n"
+        "select 1 as id, 'a@example.com' as email\n",
+    )
+    dbt_project.write_models_yml("_tags_table", DBT_TAGS_YML)
+
+    dbt_project.run("run", "--select", TABLE_MODEL)
+
+    assert relation_tags(flight_client, dbt_project, TABLE_MODEL) == {"lineage": lineage()}
+    assert column_tags(flight_client, dbt_project, TABLE_MODEL) == {
+        "id": {},
+        "email": {"pii": "true", "critical": "true"},
+    }
+
+
+@pytest.mark.altertable_integration
 def test_view_and_view_column_tags(dbt_project: DbtProject, flight_client: Any) -> None:
     dbt_project.write_project_yml()
     dbt_project.write_model(
@@ -254,13 +290,25 @@ def test_tags_outside_ducklake_fail_clearly(dbt_project: DbtProject, scratch_cat
 
 
 @pytest.mark.altertable_integration
-def test_models_outside_ducklake_build_without_lineage(
+def test_models_outside_ducklake_build_without_lineage_or_dbt_tags(
     dbt_project: DbtProject, scratch_catalog: str
 ) -> None:
-    dbt_project.write_project_yml()
+    dbt_project.write_project_yml(models={"+altertable_persist_column_tags": ["pii"]})
     dbt_project.write_model(
         TABLE_MODEL,
         f"{{{{ config(materialized='table', database='{scratch_catalog}') }}}}\nselect 1 as id\n",
+    )
+    dbt_project.write_models_yml(
+        "_tags_table",
+        dedent(f"""\
+            version: 2
+            models:
+              - name: {TABLE_MODEL}
+                columns:
+                  - name: id
+                    config:
+                      tags: [pii]
+            """),
     )
 
     dbt_project.run("run", "--select", TABLE_MODEL)

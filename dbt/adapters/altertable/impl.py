@@ -59,6 +59,9 @@ class AltertableConfig(AdapterConfig):
     altertable_tags: dict[str, str | bool | int | float] | None = field(
         default=None, metadata=MergeBehavior.Update.meta()
     )
+    altertable_persist_column_tags: list[str] | None = field(
+        default=None, metadata=MergeBehavior.Append.meta()
+    )
 
 
 def _tag_value(name: str, value: Any) -> str:
@@ -201,6 +204,32 @@ class AltertableAdapter(SQLAdapter):
             quoted_value = _tag_value(name, value).replace("'", "''")
             assignments.append(f"\"{quoted_name}\" = '{quoted_value}'")
         return ", ".join(assignments)
+
+    @available
+    def with_dbt_tags(self, tags: Any, column: dict[str, Any], persisted_dbt_tags: Any) -> Any:
+        """`tags` plus `'true'` for each dbt tag of `column` that `persisted_dbt_tags` lists.
+
+        A name set in `tags`, in any case, keeps its value. Invalid `tags` come back unchanged
+        for `render_tag_assignments` to report.
+        """
+        if not persisted_dbt_tags or not isinstance(tags, dict | None):
+            return tags
+        if not isinstance(persisted_dbt_tags, list) or not all(
+            isinstance(name, str) for name in persisted_dbt_tags
+        ):
+            raise CompilationError(
+                "altertable_persist_column_tags must list dbt tag names, "
+                f"got {persisted_dbt_tags!r}."
+            )
+        explicit_names = {str(name).lower() for name in tags or {}}
+        # dbt-core merges a column's config.tags into its tags only from 1.10.13 (dbt-core#11992)
+        dbt_tags = [*column["tags"], *column.get("config", {}).get("tags", [])]
+        persisted = [
+            name
+            for name in dbt_tags
+            if name in persisted_dbt_tags and name.lower() not in explicit_names
+        ]
+        return {**(tags or {}), **dict.fromkeys(persisted, "true")}
 
     @available
     def lineage(self, unique_id: str, graph: Graph) -> dict[str, Any]:

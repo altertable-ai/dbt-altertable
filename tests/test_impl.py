@@ -213,6 +213,23 @@ def test_render_tag_assignments_rejects_invalid_tags(tags: object, message: str)
         _adapter().render_tag_assignments(tags)
 
 
+def test_with_dbt_tags_keeps_a_value_set_in_altertable_tags_in_any_case() -> None:
+    tags = {"PII": "sensitive"}
+
+    assert _adapter().with_dbt_tags(tags, {"tags": ["pii"]}, ["pii"]) == tags
+
+
+def test_with_dbt_tags_reads_config_tags_kept_apart_before_dbt_core_1_10_13() -> None:
+    column = {"tags": [], "config": {"tags": ["pii"]}}
+
+    assert _adapter().with_dbt_tags(None, column, ["pii"]) == {"pii": "true"}
+
+
+def test_with_dbt_tags_rejects_a_tag_name_instead_of_a_list() -> None:
+    with pytest.raises(CompilationError, match="must list dbt tag names, got 'pii'"):
+        _adapter().with_dbt_tags(None, {"tags": ["pii"]}, "pii")
+
+
 def test_warn_once_logs_each_message_once(monkeypatch: pytest.MonkeyPatch) -> None:
     warning = MagicMock()
     monkeypatch.setattr("dbt.adapters.altertable.impl.logger.warning", warning)
